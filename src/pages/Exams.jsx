@@ -15,10 +15,7 @@ function createBlankExam() {
     name: "",
     term: "",
     class: "",
-    subject: "",
-    date: localDate,
-    maxMarks: "100",
-    passMarks: "33",
+    subjects: [{ subject: "", date: localDate, time: "", maxMarks: "100", passMarks: "33" }],
   };
 }
 
@@ -47,8 +44,10 @@ export default function Exams() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedSearch(search, () => setPage(1));
-  const [selectedExamId, setSelectedExamId] = useState("");
-  const [entries, setEntries] = useState({});
+  const [selectedGroupId, setSelectedGroupId] = useState("");
+  const [selectedStudentId, setSelectedStudentId] = useState("");
+  const [studentEntries, setStudentEntries] = useState([]);
+  const [studentModalOpen, setStudentModalOpen] = useState(false);
   const [markSearch, setMarkSearch] = useState("");
   const [markFilter, setMarkFilter] = useState("all");
   const [expandedResultKey, setExpandedResultKey] = useState("");
@@ -63,11 +62,22 @@ export default function Exams() {
       const response = await api.get("/exams", { params: { ...(classFilter && { class: classFilter }), page, limit: 25 } });
       return { items: response.data, total: Number(response.headers["x-total-count"] || 0) };
     },
+    enabled: user?.role === "teacher",
   });
-  const markSheet = useQuery({
-    queryKey: ["exam-mark-sheet", selectedExamId],
-    queryFn: () => api.get(`/exams/${selectedExamId}/mark-sheet`).then(r => r.data),
-    enabled: canManageExams && !!selectedExamId && tab === "marks",
+  const examGroups = useQuery({
+    queryKey: ["exam-groups", classFilter],
+    queryFn: () => api.get("/exams/groups", { params: classFilter ? { class: classFilter } : {} }).then((response) => response.data),
+    enabled: canManageExams,
+  });
+  const groupRoster = useQuery({
+    queryKey: ["exam-group-roster", selectedGroupId],
+    queryFn: () => api.get(`/exams/groups/${selectedGroupId}/roster`).then((response) => response.data),
+    enabled: canManageExams && !!selectedGroupId && tab === "marks",
+  });
+  const studentGroupMarks = useQuery({
+    queryKey: ["exam-group-student-marks", selectedGroupId, selectedStudentId],
+    queryFn: () => api.get(`/exams/groups/${selectedGroupId}/students/${selectedStudentId}/marks`).then((response) => response.data),
+    enabled: canManageExams && studentModalOpen && !!selectedGroupId && !!selectedStudentId,
   });
   const consolidatedResults = useQuery({
     queryKey: ["consolidated-exam-results", user?.role, classFilter],
@@ -88,49 +98,62 @@ export default function Exams() {
     enabled: tab === "results" && isAdmin,
   });
   useEffect(() => {
-    if (!markSheet.data) return;
-    setEntries(Object.fromEntries(markSheet.data.students.map((student) => [student._id, {
-      marks: student.marks === "" ? "" : String(student.marks),
-      attendance: student.attendance,
-    }])));
-  }, [markSheet.data]);
+    if (!studentGroupMarks.data) return;
+    setStudentEntries(studentGroupMarks.data.subjects.map((subject) => ({
+      ...subject,
+      marks: subject.marks === "" ? "" : String(subject.marks),
+    })));
+  }, [studentGroupMarks.data, studentModalOpen]);
 
   const createExam = useMutation({
-    mutationFn: (body) => api.post("/exams", body),
+    mutationFn: (body) => api.post("/exams/groups", body),
     onSuccess: ({ data }) => {
       qc.invalidateQueries({ queryKey: ["exams"] });
+      qc.invalidateQueries({ queryKey: ["exam-groups"] });
       setOpen(false);
       setForm(createBlankExam());
-      setSelectedExamId(data._id);
+      setClassFilter(data.class);
+      setPage(1);
+      setSelectedGroupId(data._id);
       setTab("marks");
     },
   });
-  const saveMarks = useMutation({
-    mutationFn: (body) => api.put(`/exams/${selectedExamId}/marks`, body),
+  const saveStudentMarks = useMutation({
+    mutationFn: ({ groupId, studentId, body }) => api.put(`/exams/groups/${groupId}/students/${studentId}/marks`, body),
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["exam-group-roster", selectedGroupId] });
+      qc.invalidateQueries({ queryKey: ["exam-group-student-marks", selectedGroupId, selectedStudentId] });
+      qc.invalidateQueries({ queryKey: ["exam-groups"] });
       qc.invalidateQueries({ queryKey: ["exams"] });
-      qc.invalidateQueries({ queryKey: ["exam-mark-sheet", selectedExamId] });
+      setStudentModalOpen(false);
     },
   });
   const publish = useMutation({
-    mutationFn: () => api.put(`/exams/${selectedExamId}/publish`),
+    mutationFn: (groupId) => api.put(`/exams/groups/${groupId}/publish`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["exams"] });
-      qc.invalidateQueries({ queryKey: ["exam-mark-sheet", selectedExamId] });
+      qc.invalidateQueries({ queryKey: ["exam-groups"] });
+      qc.invalidateQueries({ queryKey: ["exam-group-roster", selectedGroupId] });
+      qc.invalidateQueries({ queryKey: ["admin-consolidated-student-results"] });
+      qc.invalidateQueries({ queryKey: ["consolidated-exam-results"] });
     },
   });
   const unpublish = useMutation({
-    mutationFn: (examId) => api.put(`/exams/${examId}/unpublish`),
+    mutationFn: (groupId) => api.put(`/exams/groups/${groupId}/unpublish`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["exams"] });
-      if (selectedExamId) qc.invalidateQueries({ queryKey: ["exam-mark-sheet", selectedExamId] });
+      qc.invalidateQueries({ queryKey: ["exam-groups"] });
+      qc.invalidateQueries({ queryKey: ["exam-group-roster", selectedGroupId] });
+      qc.invalidateQueries({ queryKey: ["admin-consolidated-student-results"] });
+      qc.invalidateQueries({ queryKey: ["consolidated-exam-results"] });
     },
   });
   const deleteExam = useMutation({
-    mutationFn: (examId) => api.delete(`/exams/${examId}`),
-    onSuccess: (_, examId) => {
-      if (selectedExamId === examId) setSelectedExamId("");
+    mutationFn: (groupId) => api.delete(`/exams/groups/${groupId}`),
+    onSuccess: (_, groupId) => {
+      if (selectedGroupId === groupId) setSelectedGroupId("");
       qc.invalidateQueries({ queryKey: ["exams"] });
+      qc.invalidateQueries({ queryKey: ["exam-groups"] });
     },
   });
 
@@ -139,6 +162,7 @@ export default function Exams() {
   ) || [];
 
   const examItems = exams.data?.items || [];
+  const groupItems = examGroups.data || [];
   const publishedExams = examItems.filter((exam) => exam.status === "published");
   const resultRecords = useMemo(() => publishedExams.flatMap((exam) =>
     (exam.marks || []).map((entry) => {
@@ -159,26 +183,44 @@ export default function Exams() {
     const text = `${record.student?.user?.name || ""} ${record.student?.admissionNo || ""} ${record.student?.rollNo || ""} ${record.exam.name} ${record.exam.subject?.name || ""} ${record.exam.class?.name || ""} ${record.exam.class?.section || ""}`.toLowerCase();
     return (!classFilter || record.exam.class?._id === classFilter) && text.includes(search.toLowerCase());
   });
-  const visibleExams = examItems.filter((exam) => {
-    const text = `${exam.name} ${exam.term || ""} ${exam.subject?.name || ""} ${exam.class?.name || ""} ${exam.class?.section || ""}`.toLowerCase();
+  const visibleGroups = groupItems.filter((group) => {
+    const text = `${group.name} ${group.term || ""} ${group.subjects.map((subject) => subject.name).join(" ")} ${group.class?.name || ""} ${group.class?.section || ""}`.toLowerCase();
     return text.includes(search.toLowerCase());
   }) || [];
   function submitExam(event) {
     event.preventDefault();
     createExam.mutate({
-      ...form,
-      maxMarks: Number(form.maxMarks),
-      passMarks: Number(form.passMarks),
+      name: form.name,
+      term: form.term,
+      class: form.class,
+      subjects: form.subjects.map((subject) => ({
+        ...subject,
+        maxMarks: Number(subject.maxMarks),
+        passMarks: Number(subject.passMarks),
+      })),
     });
   }
 
-  function submitMarks() {
-    const marks = Object.entries(entries).flatMap(([student, value]) => {
-      if (value.attendance === "absent") return [{ student, marks: 0, attendance: "absent" }];
-      if (value.marks === "") return [];
-      return [{ student, marks: Number(value.marks), attendance: "present" }];
+  function openStudentMarks(studentId) {
+    setSelectedStudentId(studentId);
+    setStudentEntries([]);
+    setStudentModalOpen(true);
+    saveStudentMarks.reset();
+  }
+
+  function submitStudentMarks(event) {
+    event.preventDefault();
+    saveStudentMarks.mutate({
+      groupId: selectedGroupId,
+      studentId: selectedStudentId,
+      body: {
+        subjects: studentEntries.map(({ examId, marks, attendance }) => ({
+          examId,
+          marks: attendance === "absent" ? 0 : Number(marks),
+          attendance,
+        })),
+      },
     });
-    saveMarks.mutate({ marks });
   }
 
   async function downloadReportCard(group) {
@@ -198,28 +240,16 @@ export default function Exams() {
     }
   }
 
-  const selectedExam = examItems.find((exam) => exam._id === selectedExamId);
-  const markStudents = markSheet.data?.students || [];
-  const completeMarkCount = markStudents.filter((student) => {
-    const entry = entries[student._id];
-    return entry && (entry.attendance === "absent" || entry.marks !== "");
-  }).length;
+  const selectedGroup = groupItems.find((group) => group._id === selectedGroupId);
+  const markStudents = groupRoster.data || [];
+  const completeMarkCount = markStudents.filter((student) => student.completedSubjects === student.totalSubjects).length;
   const pendingMarkCount = Math.max(0, markStudents.length - completeMarkCount);
-  const passCount = markStudents.filter((student) => {
-    const entry = entries[student._id];
-    return entry?.attendance === "present" && entry.marks !== "" && Number(entry.marks) >= Number(markSheet.data?.exam.passMarks || 0);
-  }).length;
   const filteredMarkStudents = markStudents.filter((student) => {
-    const entry = entries[student._id] || { marks: "", attendance: "present" };
     const query = markSearch.trim().toLowerCase();
     const matchesSearch = !query || `${student.name} ${student.admissionNo} ${student.rollNo || ""}`.toLowerCase().includes(query);
-    const complete = entry.attendance === "absent" || entry.marks !== "";
+    const complete = student.completedSubjects === student.totalSubjects;
     const matchesFilter = markFilter === "all" || (markFilter === "pending" ? !complete : complete);
     return matchesSearch && matchesFilter;
-  });
-  const hasIncompleteMarks = markSheet.data?.students.some((student) => {
-    const entry = entries[student._id];
-    return !entry || (entry.attendance === "present" && entry.marks === "");
   });
   const adminResultRows = adminStudentResults.data?.items || [];
   const adminReportCount = adminResultRows.reduce((total, item) => total + item.reportCards.length, 0);
@@ -234,105 +264,93 @@ export default function Exams() {
 
       <div className="mb-4 flex flex-wrap gap-2">
         {canManageExams && <button type="button" className={tab === "exams" ? "btn-primary" : "btn-ghost"} onClick={() => setTab("exams")}>Exams & marks</button>}
-        {canManageExams && <button type="button" className={tab === "marks" ? "btn-primary" : "btn-ghost"} onClick={() => setTab("marks")}>Save marks{selectedExam ? ` (${selectedExam.marks?.length || 0}/${selectedExam.studentCount || 0})` : ""}</button>}
+        {canManageExams && <button type="button" className={tab === "marks" ? "btn-primary" : "btn-ghost"} onClick={() => setTab("marks")}>Student marks{selectedGroup ? ` · ${selectedGroup.name}` : ""}</button>}
         <button type="button" className={tab === "results" ? "btn-primary" : "btn-ghost"} onClick={() => setTab("results")}>Result records</button>
       </div>
 
       {tab !== "marks" && <div className={`card mb-4 grid grid-cols-1 gap-3 ${user?.role === "student" ? "" : "sm:grid-cols-2"}`}>
         <Field label="Search"><input className="input w-full" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tab === "results" && isAdmin ? "Student name, admission number, or roll" : tab === "results" ? "Student, exam, subject, or class" : "Exam, term, subject, or class"} /></Field>
-        {user?.role !== "student" && <Field label="Class"><select className="input" value={classFilter} onChange={(event) => { setClassFilter(event.target.value); setPage(1); setSelectedExamId(""); }}><option value="">All classes</option>{classes.data?.map((schoolClass) => <option key={schoolClass._id} value={schoolClass._id}>{schoolClass.name} · Section {schoolClass.section || "A"}</option>)}</select></Field>}
+        {user?.role !== "student" && <Field label="Class"><select className="input" value={classFilter} onChange={(event) => { setClassFilter(event.target.value); setPage(1); setSelectedGroupId(""); }}><option value="">All classes</option>{classes.data?.map((schoolClass) => <option key={schoolClass._id} value={schoolClass._id}>{schoolClass.name} · Section {schoolClass.section || "A"}</option>)}</select></Field>}
       </div>}
 
       {classes.isError && <p role="alert" className="mb-3 text-sm text-red-600">{classes.error.response?.data?.error || "Could not load classes"}</p>}
       {subjects.isError && <p role="alert" className="mb-3 text-sm text-red-600">{subjects.error.response?.data?.error || "Could not load subjects"}</p>}
       {exams.isLoading && <div className="card text-sm text-slate-500">Loading exams…</div>}
       {exams.isError && <p role="alert" className="mb-3 text-sm text-red-600">{exams.error.response?.data?.error || "Could not load exams"}</p>}
+      {examGroups.isError && canManageExams && <p role="alert" className="mb-3 text-sm text-red-600">{examGroups.error.response?.data?.error || "Could not load exam groups"}</p>}
 
       {tab === "exams" && canManageExams && (
         <div className="space-y-4">
+          {examGroups.isLoading && <div className="card text-sm text-slate-500">Loading exam groups…</div>}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="card"><span className="text-xs text-slate-500">Exams shown</span><strong className="mt-1 block text-2xl">{visibleExams.length}</strong></div>
-            <div className="card"><span className="text-xs text-slate-500">Drafts</span><strong className="mt-1 block text-2xl text-amber-700">{visibleExams.filter((exam) => exam.status !== "published").length}</strong></div>
-            <div className="card"><span className="text-xs text-slate-500">Published</span><strong className="mt-1 block text-2xl text-green-700">{visibleExams.filter((exam) => exam.status === "published").length}</strong></div>
+            <div className="card"><span className="text-xs text-slate-500">Exam groups shown</span><strong className="mt-1 block text-2xl">{visibleGroups.length}</strong></div>
+            <div className="card"><span className="text-xs text-slate-500">Drafts</span><strong className="mt-1 block text-2xl text-amber-700">{visibleGroups.filter((group) => group.status !== "published").length}</strong></div>
+            <div className="card"><span className="text-xs text-slate-500">Published</span><strong className="mt-1 block text-2xl text-green-700">{visibleGroups.filter((group) => group.status === "published").length}</strong></div>
           </div>
           <div className="card p-0 overflow-x-auto">
             <table className="w-full">
-              <thead className="bg-gray-50"><tr><th className="th">Exam</th><th className="th">Term</th><th className="th">Class</th><th className="th">Subject</th><th className="th">Date</th><th className="th">Marks</th><th className="th">Status</th><th className="th">Actions</th></tr></thead>
-              <tbody>{visibleExams.map((exam) => <tr key={exam._id} className={`border-t border-gray-100 ${selectedExamId === exam._id ? "bg-brand-50/50" : ""}`}>
-                <td className="td font-medium">{exam.name}</td><td className="td">{exam.term || "—"}</td><td className="td">{exam.class?.name} · {exam.class?.section || "A"}</td><td className="td">{exam.subject?.name}</td><td className="td">{exam.date ? new Date(exam.date).toLocaleDateString() : "—"}</td><td className="td">{exam.marks?.length || 0} / {exam.studentCount || 0}</td>
-                <td className="td"><span className={`rounded px-2 py-0.5 text-xs ${exam.status === "published" ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>{exam.status || "draft"}</span></td>
+              <thead className="bg-gray-50"><tr><th className="th">Exam</th><th className="th">Term</th><th className="th">Class</th><th className="th">Subjects</th><th className="th">Date</th><th className="th">Student marks</th><th className="th">Status</th><th className="th">Actions</th></tr></thead>
+              <tbody>{visibleGroups.map((group) => <tr key={group._id} className={`border-t border-gray-100 ${selectedGroupId === group._id ? "bg-brand-50/50" : ""}`}>
+                <td className="td font-medium">{group.name}</td><td className="td">{group.term || "—"}</td><td className="td">{group.class?.name} · {group.class?.section || "A"}</td><td className="td">{group.subjects.map((subject) => subject.name).join(", ")}</td><td className="td">{group.date ? new Date(group.date).toLocaleDateString() : "—"}</td><td className="td">{group.completeStudents || 0} / {group.studentCount || 0} complete</td>
+                <td className="td"><span className={`rounded px-2 py-0.5 text-xs ${group.status === "published" ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>{group.status}</span></td>
                 <td className="td whitespace-nowrap">
-                  <button type="button" className="mr-3 text-brand-700 hover:underline" onClick={() => { setSelectedExamId(exam._id); setTab("marks"); setMarkSearch(""); setMarkFilter("all"); saveMarks.reset(); publish.reset(); }}>Enter marks</button>
-                  {isAdmin && (exam.status === "published"
-                    ? <button type="button" className="mr-3 text-amber-700 hover:underline" onClick={() => confirm("Unpublish these results? Students will no longer see them.") && unpublish.mutate(exam._id)}>Unpublish</button>
-                    : <button type="button" className="mr-3 text-green-700 hover:underline" onClick={() => { setSelectedExamId(exam._id); setTab("marks"); publish.reset(); }}>Declare results</button>)}
-                  {isAdmin && exam.status !== "published" && <button type="button" className="text-red-600 hover:underline" onClick={() => confirm("Delete this draft exam?") && deleteExam.mutate(exam._id)}>Delete</button>}
+                  <button type="button" className="mr-3 text-brand-700 hover:underline" onClick={() => { setSelectedGroupId(group._id); setTab("marks"); setMarkSearch(""); setMarkFilter("all"); }}>Students</button>
+                  {isAdmin && (group.status === "published"
+                    ? <button type="button" className="mr-3 text-amber-700 hover:underline" onClick={() => confirm("Unpublish every subject in this exam? Students will no longer see the results.") && unpublish.mutate(group._id)}>Unpublish</button>
+                    : <button type="button" className="mr-3 text-green-700 hover:underline" onClick={() => publish.mutate(group._id)}>Declare results</button>)}
+                  {isAdmin && group.status !== "published" && <button type="button" className="text-red-600 hover:underline" onClick={() => confirm("Delete this entire draft exam group?") && deleteExam.mutate(group._id)}>Delete</button>}
                 </td>
               </tr>)}
-                {!exams.isLoading && !exams.isError && !visibleExams.length && <tr><td className="td text-center text-slate-500" colSpan="8">No exams found.</td></tr>}
+                {!examGroups.isLoading && !examGroups.isError && !visibleGroups.length && <tr><td className="td text-center text-slate-500" colSpan="8">No exam groups found.</td></tr>}
               </tbody>
             </table>
           </div>
-          <Pagination page={page} total={exams.data?.total || 0} limit={25} onChange={setPage} />
+          {publish.isError && <p role="alert" className="text-sm text-red-600">{publish.error.response?.data?.error || "Could not declare results"}</p>}
+          {unpublish.isError && <p role="alert" className="text-sm text-red-600">{unpublish.error.response?.data?.error || "Could not unpublish exam group"}</p>}
+          {deleteExam.isError && <p role="alert" className="text-sm text-red-600">{deleteExam.error.response?.data?.error || "Could not delete exam group"}</p>}
         </div>
       )}
 
       {tab === "marks" && canManageExams && (
         <div className="space-y-4">
           <section className="card grid grid-cols-1 gap-4 sm:grid-cols-[minmax(16rem,1fr)_minmax(12rem,2fr)] sm:items-end">
-            <Field label="Select exam"><select className="input w-full" value={selectedExamId} onChange={(event) => { setSelectedExamId(event.target.value); saveMarks.reset(); publish.reset(); setMarkSearch(""); setMarkFilter("all"); }}><option value="">Choose an exam</option>{examItems.map((exam) => <option key={exam._id} value={exam._id}>{exam.name} · {exam.class?.name} · {exam.subject?.name}</option>)}</select></Field>
-            <div className="text-sm text-slate-500">Enter marks for the full class roster, mark absent students, then save the draft. Results become visible only after they are declared.</div>
+            <Field label="Select exam"><select className="input w-full" value={selectedGroupId} onChange={(event) => { setSelectedGroupId(event.target.value); setMarkSearch(""); setMarkFilter("all"); }}><option value="">Choose an exam</option>{groupItems.map((group) => <option key={group._id} value={group._id}>{group.name} · {group.class?.name} · {group.subjects.length} subjects</option>)}</select></Field>
+            <div className="text-sm text-slate-500">Select a student to enter or update marks for every subject in the exam together. Results become visible only after an administrator declares them.</div>
           </section>
-          {!selectedExamId && <div className="card text-sm text-slate-500">Choose an exam to enter class marks.</div>}
-          {selectedExamId && markSheet.isLoading && <div className="card text-sm text-slate-500">Loading student mark sheet…</div>}
-          {markSheet.isError && <div role="alert" className="card text-sm text-red-600">{markSheet.error.response?.data?.error || "Could not load mark sheet"}</div>}
-          {markSheet.data && <section className="card">
+          {!selectedGroupId && <div className="card text-sm text-slate-500">Choose an exam group to select a student.</div>}
+          {selectedGroupId && groupRoster.isLoading && <div className="card text-sm text-slate-500">Loading class roster…</div>}
+          {groupRoster.isError && <div role="alert" className="card text-sm text-red-600">{groupRoster.error.response?.data?.error || "Could not load class roster"}</div>}
+          {selectedGroup && groupRoster.data && <section className="card">
             <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-              <div><h2 className="text-lg font-semibold">{selectedExam?.name || markSheet.data.exam.name} · {selectedExam?.subject?.name || "Exam marks"}</h2><p className="text-sm text-slate-500">{selectedExam?.class?.name || "Class"} · Section {selectedExam?.class?.section || "A"} · Maximum {markSheet.data.exam.maxMarks} · Pass {markSheet.data.exam.passMarks}</p></div>
-              {markSheet.data.exam.status === "published" && <span className="rounded bg-green-100 px-2 py-1 text-xs font-medium text-green-700">Results published</span>}
+              <div><h2 className="text-lg font-semibold">{selectedGroup.name}{selectedGroup.term ? ` · ${selectedGroup.term}` : ""}</h2><p className="text-sm text-slate-500">{selectedGroup.class?.name} · Section {selectedGroup.class?.section || "A"} · {selectedGroup.subjects.length} subjects</p></div>
+              {selectedGroup.status === "published" && <span className="rounded bg-green-100 px-2 py-1 text-xs font-medium text-green-700">Results published</span>}
             </div>
             <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="rounded-xl bg-slate-50 p-3"><span className="block text-xs text-slate-500">Completed</span><strong className="text-xl">{completeMarkCount} / {markStudents.length}</strong></div>
+              <div className="rounded-xl bg-slate-50 p-3"><span className="block text-xs text-slate-500">Students with all subjects marked</span><strong className="text-xl">{completeMarkCount} / {markStudents.length}</strong></div>
               <div className="rounded-xl bg-amber-50 p-3"><span className="block text-xs text-amber-700">Pending</span><strong className="text-xl text-amber-900">{pendingMarkCount}</strong></div>
-              <div className="rounded-xl bg-green-50 p-3"><span className="block text-xs text-green-700">Currently passing</span><strong className="text-xl text-green-900">{passCount}</strong></div>
+              <div className="rounded-xl bg-green-50 p-3"><span className="block text-xs text-green-700">Subjects in exam</span><strong className="text-xl text-green-900">{selectedGroup.subjects.length}</strong></div>
             </div>
             <div className="mb-4 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-brand-600 transition-all" style={{ width: `${markStudents.length ? completeMarkCount / markStudents.length * 100 : 0}%` }} /></div>
-            {markSheet.data.exam.status !== "published" ? <>
-              <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(14rem,1fr)_12rem]">
-                <Field label="Find student"><input className="input w-full" value={markSearch} onChange={(event) => setMarkSearch(event.target.value)} placeholder="Name, admission number, or roll" /></Field>
-                <Field label="Show"><select className="input w-full" value={markFilter} onChange={(event) => setMarkFilter(event.target.value)}><option value="all">All students</option><option value="pending">Pending marks</option><option value="complete">Completed</option></select></Field>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead className="bg-gray-50"><tr><th className="th">Roll No.</th><th className="th">Student</th><th className="th">Student ID</th><th className="th">Attendance</th><th className="th">Marks / {markSheet.data.exam.maxMarks}</th><th className="th">Result</th></tr></thead>
-                  <tbody>{filteredMarkStudents.map((student) => {
-                    const entry = entries[student._id] || { marks: "", attendance: "present" };
-                    const achieved = entry.attendance === "absent" ? 0 : Number(entry.marks);
-                    const complete = entry.attendance === "absent" || entry.marks !== "";
-                    return <tr key={student._id} className="border-t border-gray-100">
-                      <td className="td">{student.rollNo || "—"}</td><td className="td">{student.name}</td><td className="td font-mono text-xs">{student.admissionNo}</td>
-                      <td className="td"><select className="input py-1" value={entry.attendance} onChange={(event) => setEntries((current) => ({ ...current, [student._id]: { ...entry, attendance: event.target.value, marks: event.target.value === "absent" ? "0" : entry.attendance === "absent" ? "" : entry.marks } }))}><option value="present">Present</option><option value="absent">Absent</option></select></td>
-                      <td className="td"><input className="input w-28 py-1" type="number" min="0" max={markSheet.data.exam.maxMarks} step="0.01" value={entry.marks} disabled={entry.attendance === "absent"} onChange={(event) => setEntries((current) => ({ ...current, [student._id]: { ...entry, marks: event.target.value } }))} placeholder="Enter marks" /></td>
-                      <td className="td">{!complete ? <span className="text-amber-700">Pending</span> : entry.attendance === "absent" ? "Absent" : achieved >= markSheet.data.exam.passMarks ? <span className="text-green-700">Pass</span> : <span className="text-red-700">Fail</span>}</td>
-                    </tr>;
-                  })}
-                    {!filteredMarkStudents.length && <tr><td className="td text-center text-slate-500" colSpan="6">No students match this search or filter.</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                <p className="text-xs text-slate-500">{pendingMarkCount ? `${pendingMarkCount} student${pendingMarkCount === 1 ? "" : "s"} still need marks or attendance.` : "The full class roster is complete and ready for result declaration."}</p>
-                <div className="flex gap-2">
-                  <button type="button" className="btn-ghost justify-center" disabled={saveMarks.isPending || !markStudents.length} onClick={submitMarks}>{saveMarks.isPending ? "Saving…" : "Save marks"}</button>
-                  {isAdmin && <button type="button" className="btn-primary justify-center" disabled={publish.isPending || hasIncompleteMarks || !markStudents.length} onClick={() => publish.mutate()}>{publish.isPending ? "Declaring…" : "Declare results"}</button>}
-                </div>
-              </div>
-            </> : <ResultTable exam={markSheet.data.exam} records={markSheet.data.students.map((student) => ({ student, entry: markSheet.data.exam.marks.find((mark) => String(mark.student) === student._id) })).filter((record) => record.entry)} />}
-            {saveMarks.isError && <p role="alert" className="mt-3 text-sm text-red-600">{saveMarks.error.response?.data?.error || "Could not save marks"}</p>}
-            {saveMarks.isSuccess && <p role="status" className="mt-3 text-sm text-green-700">{isAdmin ? "Marks saved as a draft. Declare results when ready." : "Marks saved as a draft. An administrator can declare the results when ready."}</p>}
+            <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(14rem,1fr)_12rem]">
+              <Field label="Find student"><input className="input w-full" value={markSearch} onChange={(event) => setMarkSearch(event.target.value)} placeholder="Name, admission number, or roll" /></Field>
+              <Field label="Show"><select className="input w-full" value={markFilter} onChange={(event) => setMarkFilter(event.target.value)}><option value="all">All students</option><option value="pending">Pending marks</option><option value="complete">All subjects marked</option></select></Field>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead className="bg-gray-50"><tr><th className="th">Roll No.</th><th className="th">Student</th><th className="th">Student ID</th><th className="th">Subjects recorded</th><th className="th">Actions</th></tr></thead>
+                <tbody>{filteredMarkStudents.map((student) => <tr key={student._id} className="border-t border-gray-100">
+                  <td className="td">{student.rollNo || "—"}</td><td className="td">{student.name}</td><td className="td font-mono text-xs">{student.admissionNo}</td><td className="td">{student.completedSubjects} / {student.totalSubjects}</td>
+                  <td className="td"><button type="button" className="text-brand-700 hover:underline" onClick={() => openStudentMarks(student._id)}>{selectedGroup.status === "published" ? "View marks" : student.completedSubjects ? "Edit marks" : "Enter marks"}</button></td>
+                </tr>)}
+                  {!filteredMarkStudents.length && <tr><td className="td text-center text-slate-500" colSpan="5">No students match this search or filter.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            {isAdmin && selectedGroup.status !== "published" && <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-slate-500">{pendingMarkCount ? `${pendingMarkCount} student${pendingMarkCount === 1 ? "" : "s"} still need marks for one or more subjects.` : "Every student has marks or attendance recorded for every subject."}</p>
+              <button type="button" className="btn-primary justify-center" disabled={publish.isPending || !markStudents.length} onClick={() => publish.mutate(selectedGroupId)}>{publish.isPending ? "Declaring…" : "Declare all results"}</button>
+            </div>}
             {publish.isError && <p role="alert" className="mt-3 text-sm text-red-600">{publish.error.response?.data?.error || "Could not declare results"}</p>}
-            {publish.isSuccess && <p role="status" className="mt-3 text-sm text-green-700">Results declared and visible to students.</p>}
-            {unpublish.isError && <p role="alert" className="mt-3 text-sm text-red-600">{unpublish.error.response?.data?.error || "Could not unpublish results"}</p>}
           </section>}
         </div>
       )}
@@ -412,16 +430,45 @@ export default function Exams() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Exam name"><input className="input" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="e.g. Mid-term examination" required /></Field>
             <Field label="Term / session"><input className="input" value={form.term} onChange={(event) => setForm({ ...form, term: event.target.value })} placeholder="e.g. Term 1, 2026" /></Field>
-            <Field label="Class"><select className="input" value={form.class} onChange={(event) => setForm({ ...form, class: event.target.value, subject: "" })} required><option value="">Select class</option>{classes.data?.map((schoolClass) => <option key={schoolClass._id} value={schoolClass._id}>{schoolClass.name} · Section {schoolClass.section || "A"}</option>)}</select></Field>
-            <Field label="Subject"><select className="input" value={form.subject} onChange={(event) => setForm({ ...form, subject: event.target.value })} required disabled={!form.class}><option value="">Select subject</option>{availableSubjects.map((subject) => <option key={subject._id} value={subject._id}>{subject.name}{subject.code ? ` (${subject.code})` : ""}</option>)}</select></Field>
-            <Field label="Exam date"><input className="input" type="date" value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} /></Field>
-            <Field label="Maximum marks"><input className="input" type="number" min="0.01" step="0.01" value={form.maxMarks} onChange={(event) => { const maxMarks = event.target.value; setForm({ ...form, maxMarks, passMarks: Number(form.passMarks) > Number(maxMarks) ? String(Math.ceil(Number(maxMarks) * 0.33)) : form.passMarks }); }} required /></Field>
-            <Field label="Passing marks"><input className="input" type="number" min="0" step="0.01" max={form.maxMarks} value={form.passMarks} onChange={(event) => setForm({ ...form, passMarks: event.target.value })} required /></Field>
+            <Field label="Class"><select className="input" value={form.class} onChange={(event) => setForm({ ...form, class: event.target.value, subjects: [{ ...form.subjects[0], subject: "" }] })} required><option value="">Select class</option>{classes.data?.map((schoolClass) => <option key={schoolClass._id} value={schoolClass._id}>{schoolClass.name} · Section {schoolClass.section || "A"}</option>)}</select></Field>
           </div>
-          <p className="text-xs text-slate-500">This exam is assigned to the whole selected class. Its mark sheet includes every enrolled student.</p>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-3"><h3 className="font-semibold">Subjects and schedule</h3>            <button type="button" className="btn-ghost" disabled={!form.class || form.subjects.length >= availableSubjects.length} onClick={() => setForm({ ...form, subjects: [...form.subjects, { subject: "", date: form.subjects[0]?.date || "", time: "", maxMarks: "100", passMarks: "33" }] })}>Add subject</button></div>
+            {!form.class && <p className="text-sm text-slate-500">Select a class to load its subjects.</p>}
+            {form.class && !availableSubjects.length && <p className="text-sm text-amber-700">No subjects are assigned to this class yet.</p>}
+            {form.subjects.map((subjectRow, index) => {
+              const alreadySelected = new Set(form.subjects.filter((_, rowIndex) => rowIndex !== index).map((item) => item.subject));
+              return <div key={index} className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 p-3 sm:grid-cols-2">
+                <Field label="Subject"><select className="input" value={subjectRow.subject} onChange={(event) => setForm({ ...form, subjects: form.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, subject: event.target.value } : item) })} required disabled={!form.class}><option value="">Select subject</option>{availableSubjects.filter((subject) => !alreadySelected.has(subject._id)).map((subject) => <option key={subject._id} value={subject._id}>{subject.name}{subject.code ? ` (${subject.code})` : ""}</option>)}</select></Field>
+                <Field label="Exam date"><input className="input" type="date" value={subjectRow.date} onChange={(event) => setForm({ ...form, subjects: form.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, date: event.target.value } : item) })} /></Field>
+                <Field label="Exam time"><input className="input" type="time" value={subjectRow.time} onChange={(event) => setForm({ ...form, subjects: form.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, time: event.target.value } : item) })} /></Field>
+                <Field label="Full marks"><input className="input" type="number" min="0.01" max="10000" step="0.01" value={subjectRow.maxMarks} onChange={(event) => { const maxMarks = event.target.value; setForm({ ...form, subjects: form.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, maxMarks, passMarks: Number(item.passMarks) > Number(maxMarks) ? String(Math.ceil(Number(maxMarks) * 0.33)) : item.passMarks } : item) }); }} required /></Field>
+                <div className="flex items-end gap-3"><Field label="Passing marks"><input className="input" type="number" min="0" max={subjectRow.maxMarks} step="0.01" value={subjectRow.passMarks} onChange={(event) => setForm({ ...form, subjects: form.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, passMarks: event.target.value } : item) })} required /></Field>{form.subjects.length > 1 && <button type="button" className="mb-1 text-sm text-red-600 hover:underline" onClick={() => setForm({ ...form, subjects: form.subjects.filter((_, rowIndex) => rowIndex !== index) })}>Remove</button>}</div>
+              </div>;
+            })}
+          </div>
+          <p className="text-xs text-slate-500">The exam is created once for the selected class with one schedule and mark limit per subject. Marks are entered student by student across all subjects.</p>
           <p className="text-xs text-slate-500">New exams are drafts. Students only see results after the administrator declares them.</p>
-          <div className="flex justify-end gap-2 pt-2"><button type="button" className="btn-ghost" onClick={() => setOpen(false)}>Cancel</button><button className="btn-primary justify-center" disabled={createExam.isPending}>{createExam.isPending ? "Creating…" : "Create exam"}</button></div>
+          <div className="flex justify-end gap-2 pt-2"><button type="button" className="btn-ghost" onClick={() => setOpen(false)}>Cancel</button><button className="btn-primary justify-center" disabled={createExam.isPending || !availableSubjects.length}>{createExam.isPending ? "Creating…" : "Create exam"}</button></div>
         </form>
+      </Modal>
+      <Modal open={studentModalOpen} onClose={() => setStudentModalOpen(false)} title={studentGroupMarks.data ? `Marks · ${studentGroupMarks.data.student.name}` : "Enter student marks"}>
+        {studentGroupMarks.isLoading && <p className="text-sm text-slate-500">Loading student subjects…</p>}
+        {studentGroupMarks.isError && <p role="alert" className="text-sm text-red-600">{studentGroupMarks.error.response?.data?.error || "Could not load student marks"}</p>}
+        {studentGroupMarks.data && <form onSubmit={submitStudentMarks} className="space-y-3">
+          <p className="text-sm text-slate-500">Admission no. {studentGroupMarks.data.student.admissionNo} · Roll {studentGroupMarks.data.student.rollNo || "—"}</p>
+          {studentGroupMarks.data.subjects.map((subject, index) => {
+            const entry = studentEntries[index] || subject;
+            return <div key={subject.examId} className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 p-3 sm:grid-cols-[minmax(0,1fr)_8rem_9rem] sm:items-end">
+              <div><p className="font-medium">{subject.name}</p><p className="text-xs text-slate-500">Full marks {subject.maxMarks} · Pass {subject.passMarks}{subject.date ? ` · ${new Date(subject.date).toLocaleDateString()}` : ""}</p></div>
+              <Field label="Attendance"><select className="input" disabled={studentGroupMarks.data.status === "published"} value={entry.attendance} onChange={(event) => setStudentEntries((current) => current.map((item, rowIndex) => rowIndex === index ? { ...item, attendance: event.target.value, marks: event.target.value === "absent" ? "0" : item.attendance === "absent" ? "" : item.marks } : item))}><option value="present">Present</option><option value="absent">Absent</option></select></Field>
+              <Field label={`Marks / ${subject.maxMarks}`}><input className="input" type="number" min="0" max={subject.maxMarks} step="0.01" required={entry.attendance !== "absent"} disabled={studentGroupMarks.data.status === "published" || entry.attendance === "absent"} value={entry.marks} onChange={(event) => setStudentEntries((current) => current.map((item, rowIndex) => rowIndex === index ? { ...item, marks: event.target.value } : item))} placeholder="Enter marks" /></Field>
+            </div>;
+          })}
+          {saveStudentMarks.isError && <p role="alert" className="text-sm text-red-600">{saveStudentMarks.error.response?.data?.error || "Could not save marks"}</p>}
+          {saveStudentMarks.isSuccess && <p role="status" className="text-sm text-green-700">Marks saved for every subject in this exam.</p>}
+          <div className="flex justify-end gap-2 pt-2"><button type="button" className="btn-ghost" onClick={() => setStudentModalOpen(false)}>Close</button>{studentGroupMarks.data.status !== "published" && <button className="btn-primary justify-center" disabled={saveStudentMarks.isPending || studentEntries.length !== studentGroupMarks.data.subjects.length}>{saveStudentMarks.isPending ? "Saving…" : "Save all marks"}</button>}</div>
+        </form>}
       </Modal>
     </div>
   );
