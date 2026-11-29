@@ -102,10 +102,10 @@ export default function Login() {
                   Email
                 </p>
                 <a
-                  href="mailto:bkp21385@gmail.com"
+                  href="mailto:baalniketanschool92@gmail.com"
                   className="mt-1 block text-sm font-medium text-white transition hover:text-amber-100"
                 >
-                  bkp21385@gmail.com
+                  baalniketanschool92@gmail.com
                 </a>
               </div>
 

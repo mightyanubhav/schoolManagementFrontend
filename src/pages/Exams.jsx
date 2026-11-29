@@ -23,17 +23,6 @@ function percentage(marks, maxMarks) {
   return maxMarks ? marks / maxMarks * 100 : 0;
 }
 
-function gradeFor(marks, maxMarks, passMarks) {
-  if (marks < passMarks) return "F";
-  const score = percentage(marks, maxMarks);
-  if (score >= 90) return "A+";
-  if (score >= 80) return "A";
-  if (score >= 70) return "B";
-  if (score >= 60) return "C";
-  if (score >= 50) return "D";
-  return "E";
-}
-
 export default function Exams() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
@@ -167,15 +156,12 @@ export default function Exams() {
   const resultRecords = useMemo(() => publishedExams.flatMap((exam) =>
     (exam.marks || []).map((entry) => {
       const maxMarks = exam.maxMarks || entry.maxMarks || 100;
-      const passMarks = exam.passMarks ?? Math.ceil(maxMarks * 0.33);
       return {
         exam,
         entry,
         student: entry.student,
         maxMarks,
-        passMarks,
         percentage: entry.attendance === "absent" ? 0 : percentage(entry.marks, maxMarks),
-        result: entry.attendance === "absent" ? "Absent" : entry.marks >= passMarks ? "Pass" : "Fail",
       };
     })
   ), [publishedExams]);
@@ -380,8 +366,8 @@ export default function Exams() {
                     </tr>
                     {expanded && <tr className="border-t border-slate-100 bg-slate-50"><td colSpan="4" className="space-y-3 p-3">
                       {item.reportCards.map((reportCard) => <section key={reportCard._id} className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-                        <div className="flex flex-wrap items-center justify-between gap-3 p-3"><div><h3 className="font-semibold">{reportCard.name}{reportCard.term ? ` · ${reportCard.term}` : ""}{reportCard.year ? ` · ${reportCard.year}` : ""}</h3><p className="text-xs text-slate-500">Total {reportCard.totalMarks}/{reportCard.totalMaxMarks} · {reportCard.percentage.toFixed(1)}% · {reportCard.result}</p></div><div className="flex flex-wrap gap-2"><button type="button" className="btn-ghost justify-center" onClick={() => downloadReportCard({ ...reportCard, studentId: student._id })}>Student PDF</button><button type="button" className="btn-primary justify-center" onClick={() => downloadReportCard(reportCard)}>Class PDF</button></div></div>
-                        <table className="w-full"><thead className="bg-slate-100"><tr><th className="th">Subject</th><th className="th">Full marks</th><th className="th">Pass marks</th><th className="th">Marks</th><th className="th">Status</th></tr></thead><tbody>{reportCard.subjects.map((subject) => { const pass = subject.attendance !== "absent" && subject.marks >= subject.passMarks; return <tr key={subject.examId} className="border-t border-slate-100"><td className="td">{subject.name}</td><td className="td">{subject.maxMarks}</td><td className="td">{subject.passMarks}</td><td className="td">{subject.attendance === "absent" ? "Absent" : subject.marks}</td><td className="td">{subject.attendance === "absent" ? "Absent" : pass ? "Pass" : "Fail"}</td></tr>; })}</tbody></table>
+                        <div className="flex flex-wrap items-center justify-between gap-3 p-3"><div><h3 className="font-semibold">{reportCard.name}{reportCard.term ? ` · ${reportCard.term}` : ""}{reportCard.year ? ` · ${reportCard.year}` : ""}</h3><p className="text-xs text-slate-500">Total {reportCard.totalMarks}/{reportCard.totalMaxMarks} · {reportCard.percentage.toFixed(1)}% · {reportCard.result}{reportCard.division ? ` · ${reportCard.division}` : ""}</p></div><div className="flex flex-wrap gap-2"><button type="button" className="btn-ghost justify-center" onClick={() => downloadReportCard({ ...reportCard, studentId: student._id })}>Student PDF</button><button type="button" className="btn-primary justify-center" onClick={() => downloadReportCard(reportCard)}>Class PDF</button></div></div>
+                        <table className="w-full"><thead className="bg-slate-100"><tr><th className="th">Subject</th><th className="th">Full marks</th><th className="th">Pass marks</th><th className="th">Marks</th></tr></thead><tbody>{reportCard.subjects.map((subject) => <tr key={subject.examId} className="border-t border-slate-100"><td className="td">{subject.name}</td><td className="td">{subject.maxMarks}</td><td className="td">{subject.passMarks}</td><td className="td">{subject.attendance === "absent" ? "Absent" : subject.marks}</td></tr>)}</tbody></table>
                       </section>)}
                     </td></tr>}
                   </Fragment>;
@@ -402,13 +388,12 @@ export default function Exams() {
                   <button type="button" className="btn-primary justify-center" onClick={() => downloadReportCard(group)}>Download report card</button>
                 </div>
                 <table className="w-full">
-                  <thead className="bg-gray-50"><tr><th className="th">Subject</th><th className="th">Full marks</th><th className="th">Passing marks</th><th className="th">Marks</th><th className="th">Result</th></tr></thead>
+                  <thead className="bg-gray-50"><tr><th className="th">Subject</th><th className="th">Full marks</th><th className="th">Passing marks</th><th className="th">Marks</th></tr></thead>
                   <tbody>{group.subjects.map((subject) => {
                     const score = subject.attendance === "absent" ? 0 : Number(subject.marks || 0);
-                    const passed = subject.attendance !== "absent" && score >= subject.passMarks;
-                    return <tr key={subject.examId} className="border-t border-gray-100"><td className="td">{subject.name}</td><td className="td">{subject.maxMarks}</td><td className="td">{subject.passMarks}</td><td className="td">{subject.attendance === "absent" ? "Absent" : score}</td><td className="td">{subject.attendance === "absent" ? "Absent" : passed ? "Pass" : "Fail"}</td></tr>;
+                    return <tr key={subject.examId} className="border-t border-gray-100"><td className="td">{subject.name}</td><td className="td">{subject.maxMarks}</td><td className="td">{subject.passMarks}</td><td className="td">{subject.attendance === "absent" ? "Absent" : score}</td></tr>;
                   })}
-                    <tr className="border-t-2 border-slate-200 bg-slate-50 font-semibold"><td className="td">Total / percentage</td><td className="td">{group.totalMaxMarks}</td><td className="td">—</td><td className="td">{group.totalMarks}</td><td className="td">{group.percentage.toFixed(1)}% · {group.result}</td></tr>
+                    <tr className="border-t-2 border-slate-200 bg-slate-50 font-semibold"><td className="td">Total / percentage</td><td className="td">{group.totalMaxMarks}</td><td className="td">—</td><td className="td">{group.totalMarks} · {group.percentage.toFixed(1)}% · {group.result}{group.division ? ` · ${group.division}` : ""}</td></tr>
                   </tbody>
                 </table>
               </section>
@@ -479,22 +464,19 @@ function ResultTable({ exam, records }) {
     <div className="card p-0 overflow-x-auto">
       {exam && <div className="p-4"><h2 className="font-semibold">{exam.name} · {exam.subject?.name}</h2><p className="text-sm text-slate-500">{exam.class?.name} · Section {exam.class?.section || "A"} · {exam.term || "No term"}</p></div>}
       <table className="w-full">
-        <thead className="bg-gray-50"><tr><th className="th">Student</th><th className="th">Roll No.</th><th className="th">Student ID</th>{!exam && <><th className="th">Exam</th><th className="th">Subject</th><th className="th">Class</th><th className="th">Term</th></>}<th className="th">Marks</th><th className="th">Percentage</th><th className="th">Grade</th><th className="th">Result</th></tr></thead>
+        <thead className="bg-gray-50"><tr><th className="th">Student</th><th className="th">Roll No.</th><th className="th">Student ID</th>{!exam && <><th className="th">Exam</th><th className="th">Subject</th><th className="th">Class</th><th className="th">Term</th></>}<th className="th">Marks</th><th className="th">Percentage</th></tr></thead>
         <tbody>{records.map((record, index) => {
           const currentExam = record.exam || exam;
           const entry = record.entry;
           const student = record.student || entry?.student;
           const maxMarks = record.maxMarks || currentExam?.maxMarks || entry?.maxMarks || 100;
-          const passMarks = record.passMarks ?? currentExam?.passMarks ?? Math.ceil(maxMarks * 0.33);
           const isAbsent = entry?.attendance === "absent";
           const score = entry?.marks ?? 0;
-          const result = record.result || (isAbsent ? "Absent" : score >= passMarks ? "Pass" : "Fail");
           const ratio = record.percentage ?? (isAbsent ? 0 : percentage(score, maxMarks));
           return <tr key={`${currentExam?._id}-${student?._id}-${index}`} className="border-t border-gray-100">
             <td className="td">{student?.user?.name || "—"}</td><td className="td">{student?.rollNo || "—"}</td><td className="td font-mono text-xs">{student?.admissionNo || "—"}</td>
             {!exam && <><td className="td">{currentExam?.name}</td><td className="td">{currentExam?.subject?.name}</td><td className="td">{currentExam?.class?.name} · {currentExam?.class?.section || "A"}</td><td className="td">{currentExam?.term || "—"}</td></>}
-            <td className="td">{isAbsent ? "Absent" : `${score} / ${maxMarks}`}</td><td className="td">{ratio.toFixed(1)}%</td><td className="td">{isAbsent ? "—" : gradeFor(score, maxMarks, passMarks)}</td>
-            <td className="td"><span className={`rounded px-2 py-0.5 text-xs ${result === "Pass" ? "bg-green-100 text-green-700" : result === "Fail" ? "bg-red-100 text-red-700" : "bg-slate-100 text-slate-600"}`}>{result}</span></td>
+            <td className="td">{isAbsent ? "Absent" : `${score} / ${maxMarks}`}</td><td className="td">{ratio.toFixed(1)}%</td>
           </tr>;
         })}</tbody>
       </table>
