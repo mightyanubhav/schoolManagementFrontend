@@ -5,6 +5,8 @@ import { Field, Modal, PageHeader } from "../components/ui";
 import Pagination from "../components/Pagination";
 import { useAuth } from "../context/AuthContext";
 import { useDebouncedSearch } from "../hooks/useDebouncedSearch";
+import TimeInput12 from "../components/TimeInput12";
+import { examHeading } from "../utils/examFormat";
 
 function createBlankExam() {
   const date = new Date();
@@ -15,7 +17,7 @@ function createBlankExam() {
     name: "",
     term: "",
     class: "",
-    subjects: [{ subject: "", date: localDate, time: "", maxMarks: "100", passMarks: "33" }],
+    subjects: [{ subject: "", date: localDate, time: "", endTime: "", maxMarks: "100", passMarks: "33" }],
   };
 }
 
@@ -45,13 +47,14 @@ export default function Exams() {
 
   const classes = useQuery({ queryKey: ["classes"], queryFn: () => api.get("/classes").then(r => r.data), enabled: user?.role !== "student" });
   const subjects = useQuery({ queryKey: ["subjects"], queryFn: () => api.get("/subjects").then(r => r.data), enabled: canManageExams });
+  // Parents see published per-subject result records for their children.
   const exams = useQuery({
     queryKey: ["exams", classFilter, page],
     queryFn: async () => {
-      const response = await api.get("/exams", { params: { ...(classFilter && { class: classFilter }), page, limit: 25 } });
+      const response = await api.get("/exams", { params: { ...(classFilter && { class: classFilter }), status: "published", page, limit: 25 } });
       return { items: response.data, total: Number(response.headers["x-total-count"] || 0) };
     },
-    enabled: user?.role === "teacher",
+    enabled: user?.role === "parent",
   });
   const examGroups = useQuery({
     queryKey: ["exam-groups", classFilter],
@@ -84,7 +87,8 @@ export default function Exams() {
       }, signal });
       return { items: response.data, total: Number(response.headers["x-total-count"] || 0) };
     },
-    enabled: tab === "results" && isAdmin,
+    // Admins see every class; teachers see declared results for their assigned classes.
+    enabled: tab === "results" && canManageExams,
   });
   useEffect(() => {
     if (!studentGroupMarks.data) return;
@@ -173,8 +177,11 @@ export default function Exams() {
     const text = `${group.name} ${group.term || ""} ${group.subjects.map((subject) => subject.name).join(" ")} ${group.class?.name || ""} ${group.class?.section || ""}`.toLowerCase();
     return text.includes(search.toLowerCase());
   }) || [];
+  const invalidTimeRow = form.subjects.findIndex((subject) => subject.time && subject.endTime && subject.endTime <= subject.time);
+
   function submitExam(event) {
     event.preventDefault();
+    if (invalidTimeRow !== -1) return;
     createExam.mutate({
       name: form.name,
       term: form.term,
@@ -216,7 +223,7 @@ export default function Exams() {
       const url = URL.createObjectURL(response.data);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `${isAdmin && !group.studentId ? "class-report-cards" : "report-card"}-${String(group.name).replace(/[^a-z\d_-]/gi, "_")}.pdf`;
+      link.download = `${canManageExams && !group.studentId ? "class-report-cards" : "report-card"}-${String(group.title || group.name).replace(/[^a-z\d_-]/gi, "_")}.pdf`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -255,7 +262,7 @@ export default function Exams() {
       </div>
 
       {tab !== "marks" && <div className={`card mb-4 grid grid-cols-1 gap-3 ${user?.role === "student" ? "" : "sm:grid-cols-2"}`}>
-        <Field label="Search"><input className="input w-full" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tab === "results" && isAdmin ? "Student name, admission number, or roll" : tab === "results" ? "Student, exam, subject, or class" : "Exam, term, subject, or class"} /></Field>
+        <Field label="Search"><input className="input w-full" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tab === "results" && canManageExams ? "Student name, admission number, or roll" : tab === "results" ? "Student, exam, subject, or class" : "Exam, term, subject, or class"} /></Field>
         {user?.role !== "student" && <Field label="Class"><select className="input" value={classFilter} onChange={(event) => { setClassFilter(event.target.value); setPage(1); setSelectedGroupId(""); }}><option value="">All classes</option>{classes.data?.map((schoolClass) => <option key={schoolClass._id} value={schoolClass._id}>{schoolClass.name} · Section {schoolClass.section || "A"}</option>)}</select></Field>}
       </div>}
 
@@ -277,7 +284,7 @@ export default function Exams() {
             <table className="w-full">
               <thead className="bg-gray-50"><tr><th className="th">Exam</th><th className="th">Term</th><th className="th">Class</th><th className="th">Subjects</th><th className="th">Date</th><th className="th">Student marks</th><th className="th">Status</th><th className="th">Actions</th></tr></thead>
               <tbody>{visibleGroups.map((group) => <tr key={group._id} className={`border-t border-gray-100 ${selectedGroupId === group._id ? "bg-brand-50/50" : ""}`}>
-                <td className="td font-medium">{group.name}</td><td className="td">{group.term || "—"}</td><td className="td">{group.class?.name} · {group.class?.section || "A"}</td><td className="td">{group.subjects.map((subject) => subject.name).join(", ")}</td><td className="td">{group.date ? new Date(group.date).toLocaleDateString() : "—"}</td><td className="td">{group.completeStudents || 0} / {group.studentCount || 0} complete</td>
+                <td className="td font-medium">{group.title || group.name}</td><td className="td">{group.term || "—"}</td><td className="td">{group.class?.name} · {group.class?.section || "A"}</td><td className="td">{group.subjects.map((subject) => subject.name).join(", ")}</td><td className="td">{group.date ? new Date(group.date).toLocaleDateString() : "—"}</td><td className="td">{group.completeStudents || 0} / {group.studentCount || 0} complete</td>
                 <td className="td"><span className={`rounded px-2 py-0.5 text-xs ${group.status === "published" ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>{group.status}</span></td>
                 <td className="td whitespace-nowrap">
                   <button type="button" className="mr-3 text-brand-700 hover:underline" onClick={() => { setSelectedGroupId(group._id); setTab("marks"); setMarkSearch(""); setMarkFilter("all"); }}>Students</button>
@@ -300,7 +307,7 @@ export default function Exams() {
       {tab === "marks" && canManageExams && (
         <div className="space-y-4">
           <section className="card grid grid-cols-1 gap-4 sm:grid-cols-[minmax(16rem,1fr)_minmax(12rem,2fr)] sm:items-end">
-            <Field label="Select exam"><select className="input w-full" value={selectedGroupId} onChange={(event) => { setSelectedGroupId(event.target.value); setMarkSearch(""); setMarkFilter("all"); }}><option value="">Choose an exam</option>{groupItems.map((group) => <option key={group._id} value={group._id}>{group.name} · {group.class?.name} · {group.subjects.length} subjects</option>)}</select></Field>
+            <Field label="Select exam"><select className="input w-full" value={selectedGroupId} onChange={(event) => { setSelectedGroupId(event.target.value); setMarkSearch(""); setMarkFilter("all"); }}><option value="">Choose an exam</option>{groupItems.map((group) => <option key={group._id} value={group._id}>{group.title || group.name} · {group.class?.name} · {group.subjects.length} subjects</option>)}</select></Field>
             <div className="text-sm text-slate-500">Select a student to enter or update marks for every subject in the exam together. Results become visible only after an administrator declares them.</div>
           </section>
           {!selectedGroupId && <div className="card text-sm text-slate-500">Choose an exam group to select a student.</div>}
@@ -308,7 +315,7 @@ export default function Exams() {
           {groupRoster.isError && <div role="alert" className="card text-sm text-red-600">{groupRoster.error.response?.data?.error || "Could not load class roster"}</div>}
           {selectedGroup && groupRoster.data && <section className="card">
             <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-              <div><h2 className="text-lg font-semibold">{selectedGroup.name}{selectedGroup.term ? ` · ${selectedGroup.term}` : ""}</h2><p className="text-sm text-slate-500">{selectedGroup.class?.name} · Section {selectedGroup.class?.section || "A"} · {selectedGroup.subjects.length} subjects</p></div>
+              <div><h2 className="text-lg font-semibold">{examHeading(selectedGroup)}</h2><p className="text-sm text-slate-500">{selectedGroup.class?.name} · Section {selectedGroup.class?.section || "A"} · {selectedGroup.subjects.length} subjects</p></div>
               {selectedGroup.status === "published" && <span className="rounded bg-green-100 px-2 py-1 text-xs font-medium text-green-700">Results published</span>}
             </div>
             <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -343,7 +350,7 @@ export default function Exams() {
 
       {tab === "results" && (
         <div className="space-y-4">
-          {isAdmin && <>
+          {canManageExams && <>
             <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
               <span>Students with results: <strong>{adminStudentResults.data?.total || 0}</strong></span>
               <span>Report cards on this page: <strong>{adminReportCount}</strong></span>
@@ -366,7 +373,7 @@ export default function Exams() {
                     </tr>
                     {expanded && <tr className="border-t border-slate-100 bg-slate-50"><td colSpan="4" className="space-y-3 p-3">
                       {item.reportCards.map((reportCard) => <section key={reportCard._id} className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-                        <div className="flex flex-wrap items-center justify-between gap-3 p-3"><div><h3 className="font-semibold">{reportCard.name}{reportCard.term ? ` · ${reportCard.term}` : ""}{reportCard.year ? ` · ${reportCard.year}` : ""}</h3><p className="text-xs text-slate-500">Total {reportCard.totalMarks}/{reportCard.totalMaxMarks} · {reportCard.percentage.toFixed(1)}% · {reportCard.result}{reportCard.division ? ` · ${reportCard.division}` : ""}</p></div><div className="flex flex-wrap gap-2"><button type="button" className="btn-ghost justify-center" onClick={() => downloadReportCard({ ...reportCard, studentId: student._id })}>Student PDF</button><button type="button" className="btn-primary justify-center" onClick={() => downloadReportCard(reportCard)}>Class PDF</button></div></div>
+                        <div className="flex flex-wrap items-center justify-between gap-3 p-3"><div><h3 className="font-semibold">{examHeading(reportCard)}</h3><p className="text-xs text-slate-500">Total {reportCard.totalMarks}/{reportCard.totalMaxMarks} · {reportCard.percentage.toFixed(1)}% · {reportCard.result}{reportCard.division ? ` · ${reportCard.division}` : ""}</p></div><div className="flex flex-wrap gap-2"><button type="button" className="btn-ghost justify-center" onClick={() => downloadReportCard({ ...reportCard, studentId: student._id })}>Student PDF</button><button type="button" className="btn-primary justify-center" onClick={() => downloadReportCard(reportCard)}>Class PDF</button></div></div>
                         <table className="w-full"><thead className="bg-slate-100"><tr><th className="th">Subject</th><th className="th">Full marks</th><th className="th">Pass marks</th><th className="th">Marks</th></tr></thead><tbody>{reportCard.subjects.map((subject) => <tr key={subject.examId} className="border-t border-slate-100"><td className="td">{subject.name}</td><td className="td">{subject.maxMarks}</td><td className="td">{subject.passMarks}</td><td className="td">{subject.attendance === "absent" ? "Absent" : subject.marks}</td></tr>)}</tbody></table>
                       </section>)}
                     </td></tr>}
@@ -384,7 +391,7 @@ export default function Exams() {
             {consolidatedResults.data?.map((group) => (
               <section key={group._id} className="card p-0 overflow-x-auto">
                 <div className="flex flex-wrap items-start justify-between gap-3 p-4">
-                  <div><h2 className="text-lg font-semibold">{group.name}{group.term ? ` · ${group.term}` : ""}{group.year ? ` · ${group.year}` : ""}</h2><p className="text-sm text-slate-500">{group.class?.name} · Section {group.class?.section || "A"}{group.date ? ` · ${new Date(group.date).toLocaleDateString()}` : ""}</p></div>
+                  <div><h2 className="text-lg font-semibold">{examHeading(group)}</h2><p className="text-sm text-slate-500">{group.class?.name} · Section {group.class?.section || "A"}{group.date ? ` · ${new Date(group.date).toLocaleDateString()}` : ""}</p></div>
                   <button type="button" className="btn-primary justify-center" onClick={() => downloadReportCard(group)}>Download report card</button>
                 </div>
                 <table className="w-full">
@@ -400,7 +407,7 @@ export default function Exams() {
             ))}
             {!consolidatedResults.isLoading && !consolidatedResults.isError && !consolidatedResults.data?.length && <div className="card text-center text-sm text-slate-500">No results have been declared yet.</div>}
           </>}
-          {!isAdmin && user?.role !== "student" && <>
+          {user?.role === "parent" && <>
             <div className="flex flex-wrap gap-4 text-sm"><span>Published exams: <strong>{publishedExams.length}</strong></span><span>Result records: <strong>{visibleResults.length}</strong></span></div>
             <ResultTable records={visibleResults} />
             <Pagination page={page} total={exams.data?.total || 0} limit={25} onChange={setPage} />
@@ -418,7 +425,7 @@ export default function Exams() {
             <Field label="Class"><select className="input" value={form.class} onChange={(event) => setForm({ ...form, class: event.target.value, subjects: [{ ...form.subjects[0], subject: "" }] })} required><option value="">Select class</option>{classes.data?.map((schoolClass) => <option key={schoolClass._id} value={schoolClass._id}>{schoolClass.name} · Section {schoolClass.section || "A"}</option>)}</select></Field>
           </div>
           <div className="space-y-3">
-            <div className="flex items-center justify-between gap-3"><h3 className="font-semibold">Subjects and schedule</h3>            <button type="button" className="btn-ghost" disabled={!form.class || form.subjects.length >= availableSubjects.length} onClick={() => setForm({ ...form, subjects: [...form.subjects, { subject: "", date: form.subjects[0]?.date || "", time: "", maxMarks: "100", passMarks: "33" }] })}>Add subject</button></div>
+            <div className="flex items-center justify-between gap-3"><h3 className="font-semibold">Subjects and schedule</h3>            <button type="button" className="btn-ghost" disabled={!form.class || form.subjects.length >= availableSubjects.length} onClick={() => setForm({ ...form, subjects: [...form.subjects, { subject: "", date: form.subjects[0]?.date || "", time: "", endTime: "", maxMarks: "100", passMarks: "33" }] })}>Add subject</button></div>
             {!form.class && <p className="text-sm text-slate-500">Select a class to load its subjects.</p>}
             {form.class && !availableSubjects.length && <p className="text-sm text-amber-700">No subjects are assigned to this class yet.</p>}
             {form.subjects.map((subjectRow, index) => {
@@ -426,15 +433,17 @@ export default function Exams() {
               return <div key={index} className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 p-3 sm:grid-cols-2">
                 <Field label="Subject"><select className="input" value={subjectRow.subject} onChange={(event) => setForm({ ...form, subjects: form.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, subject: event.target.value } : item) })} required disabled={!form.class}><option value="">Select subject</option>{availableSubjects.filter((subject) => !alreadySelected.has(subject._id)).map((subject) => <option key={subject._id} value={subject._id}>{subject.name}{subject.code ? ` (${subject.code})` : ""}</option>)}</select></Field>
                 <Field label="Exam date"><input className="input" type="date" value={subjectRow.date} onChange={(event) => setForm({ ...form, subjects: form.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, date: event.target.value } : item) })} /></Field>
-                <Field label="Exam time"><input className="input" type="time" value={subjectRow.time} onChange={(event) => setForm({ ...form, subjects: form.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, time: event.target.value } : item) })} /></Field>
+                <Field label="Start time"><TimeInput12 label="Start time" value={subjectRow.time} onChange={(time) => setForm((current) => ({ ...current, subjects: current.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, time } : item) }))} /></Field>
+                <Field label="End time"><TimeInput12 label="End time" value={subjectRow.endTime} onChange={(endTime) => setForm((current) => ({ ...current, subjects: current.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, endTime } : item) }))} /></Field>
                 <Field label="Full marks"><input className="input" type="number" min="0.01" max="10000" step="0.01" value={subjectRow.maxMarks} onChange={(event) => { const maxMarks = event.target.value; setForm({ ...form, subjects: form.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, maxMarks, passMarks: Number(item.passMarks) > Number(maxMarks) ? String(Math.ceil(Number(maxMarks) * 0.33)) : item.passMarks } : item) }); }} required /></Field>
                 <div className="flex items-end gap-3"><Field label="Passing marks"><input className="input" type="number" min="0" max={subjectRow.maxMarks} step="0.01" value={subjectRow.passMarks} onChange={(event) => setForm({ ...form, subjects: form.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, passMarks: event.target.value } : item) })} required /></Field>{form.subjects.length > 1 && <button type="button" className="mb-1 text-sm text-red-600 hover:underline" onClick={() => setForm({ ...form, subjects: form.subjects.filter((_, rowIndex) => rowIndex !== index) })}>Remove</button>}</div>
               </div>;
             })}
           </div>
+          {invalidTimeRow !== -1 && <p role="alert" className="text-sm text-red-600">The end time must be after the start time for subject row {invalidTimeRow + 1}.</p>}
           <p className="text-xs text-slate-500">The exam is created once for the selected class with one schedule and mark limit per subject. Marks are entered student by student across all subjects.</p>
           <p className="text-xs text-slate-500">New exams are drafts. Students only see results after the administrator declares them.</p>
-          <div className="flex justify-end gap-2 pt-2"><button type="button" className="btn-ghost" onClick={() => setOpen(false)}>Cancel</button><button className="btn-primary justify-center" disabled={createExam.isPending || !availableSubjects.length}>{createExam.isPending ? "Creating…" : "Create exam"}</button></div>
+          <div className="flex justify-end gap-2 pt-2"><button type="button" className="btn-ghost" onClick={() => setOpen(false)}>Cancel</button><button className="btn-primary justify-center" disabled={createExam.isPending || !availableSubjects.length || invalidTimeRow !== -1}>{createExam.isPending ? "Creating…" : "Create exam"}</button></div>
         </form>
       </Modal>
       <Modal open={studentModalOpen} onClose={() => setStudentModalOpen(false)} title={studentGroupMarks.data ? `Marks · ${studentGroupMarks.data.student.name}` : "Enter student marks"}>

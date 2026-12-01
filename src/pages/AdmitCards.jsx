@@ -5,6 +5,8 @@ import { Field, PageHeader } from "../components/ui";
 import Pagination from "../components/Pagination";
 import { useAuth } from "../context/AuthContext";
 import { useDebouncedSearch } from "../hooks/useDebouncedSearch";
+import TimeInput12 from "../components/TimeInput12";
+import { examHeading, formatTimeRange } from "../utils/examFormat";
 
 function downloadName(name, student) {
   const examName = String(name || "exam").replace(/[^a-z\d_-]/gi, "_");
@@ -17,7 +19,7 @@ async function downloadAdmitCard(group, student, role) {
   const url = URL.createObjectURL(response.data);
   const link = document.createElement("a");
   link.href = url;
-  link.download = downloadName(group.name, student);
+  link.download = downloadName(group.title || group.name, student);
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -28,14 +30,6 @@ function displayDate(value) {
   return value ? new Date(value).toLocaleDateString("en-IN") : "To be announced";
 }
 
-function displayTime(value) {
-  if (!value) return "To be announced";
-  const [hours, minutes] = value.split(":").map(Number);
-  return new Date(2000, 0, 1, hours, minutes).toLocaleTimeString("en-IN", {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
 
 export default function AdmitCards() {
   const { user } = useAuth();
@@ -48,6 +42,7 @@ export default function AdmitCards() {
   const [studentPage, setStudentPage] = useState(1);
   const [scheduleDates, setScheduleDates] = useState({});
   const [scheduleTimes, setScheduleTimes] = useState({});
+  const [scheduleEndTimes, setScheduleEndTimes] = useState({});
   const [downloadError, setDownloadError] = useState("");
   const debouncedStudentSearch = useDebouncedSearch(studentSearch, () => setStudentPage(1));
 
@@ -57,7 +52,7 @@ export default function AdmitCards() {
     enabled: isAdmin,
   });
   const scheduleUpdate = useMutation({
-    mutationFn: ({ examId, date, time }) => api.put(`/exams/${examId}/admit-card-schedule`, { date: date || null, time: time || null }),
+    mutationFn: ({ examId, date, time, endTime }) => api.put(`/exams/${examId}/admit-card-schedule`, { date: date || null, time: time || null, endTime: endTime || null }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["admit-card-groups"] }),
   });
   const groups = useQuery({
@@ -95,15 +90,26 @@ export default function AdmitCards() {
       subject.examId,
       subject.time || "",
     ])));
+    setScheduleEndTimes(Object.fromEntries((selectedGroup?.subjects || []).map((subject) => [
+      subject.examId,
+      subject.endTime || "",
+    ])));
   }, [selectedGroup]);
 
   async function saveSchedule(examId) {
     setDownloadError("");
+    const time = scheduleTimes[examId] || "";
+    const endTime = scheduleEndTimes[examId] || "";
+    if (time && endTime && endTime <= time) {
+      setDownloadError("The exam end time must be after the start time.");
+      return;
+    }
     try {
       await scheduleUpdate.mutateAsync({
         examId,
         date: scheduleDates[examId] || "",
-        time: scheduleTimes[examId] || "",
+        time,
+        endTime,
       });
     } catch (error) {
       setDownloadError(error.response?.data?.error || "Could not update the exam date.");
@@ -153,7 +159,7 @@ export default function AdmitCards() {
                 setStudentPage(1);
               }} disabled={!classId || groups.isLoading}>
                 <option value="">Select exam group</option>
-                {adminGroups.map((group) => <option key={group._id} value={group._id}>{group.name}{group.term ? ` · ${group.term}` : ""}{group.year ? ` · ${group.year}` : ""}</option>)}
+                {adminGroups.map((group) => <option key={group._id} value={group._id}>{examHeading(group)}</option>)}
               </select>
             </Field>
             <Field label="Student">
@@ -176,7 +182,7 @@ export default function AdmitCards() {
           {selectedGroup && <section className="card p-0 overflow-x-auto">
             <div className="flex flex-wrap items-start justify-between gap-3 p-4">
               <div>
-                <h2 className="text-lg font-semibold">{selectedGroup.name}{selectedGroup.term ? ` · ${selectedGroup.term}` : ""}{selectedGroup.year ? ` · ${selectedGroup.year}` : ""}</h2>
+                <h2 className="text-lg font-semibold">{examHeading(selectedGroup)}</h2>
                 <p className="text-sm text-slate-500">{selectedGroup.class?.name} · Section {selectedGroup.class?.section || "A"} · {selectedGroup.subjects.length} subject{selectedGroup.subjects.length === 1 ? "" : "s"}</p>
               </div>
               <button type="button" className="btn-primary justify-center" disabled={!selectedStudent} onClick={() => issueCard(selectedGroup, selectedStudent)}>
@@ -184,15 +190,16 @@ export default function AdmitCards() {
               </button>
             </div>
             <table className="w-full">
-              <thead className="bg-gray-50"><tr><th className="th">Subject</th><th className="th">Subject code</th><th className="th">Exam date</th><th className="th">Exam time</th><th className="th">Update schedule</th></tr></thead>
+              <thead className="bg-gray-50"><tr><th className="th">Subject</th><th className="th">Subject code</th><th className="th">Exam date</th><th className="th">Shift</th><th className="th">Exam time</th><th className="th">Update schedule</th></tr></thead>
               <tbody>{selectedGroup.subjects.map((subject) => (
                 <tr key={subject.examId} className="border-t border-gray-100">
                   <td className="td">{subject.name}</td>
                   <td className="td">{subject.code || "—"}</td>
                   <td className="td">{displayDate(subject.date)}</td>
-                  <td className="td">{displayTime(subject.time)}</td>
+                  <td className="td whitespace-nowrap">{subject.shift}</td>
+                  <td className="td whitespace-nowrap">{formatTimeRange(subject.time, subject.endTime)}</td>
                   <td className="td">
-                    <div className="flex min-w-[34rem] items-center gap-2">
+                    <div className="flex min-w-[24rem] flex-wrap items-end gap-2">
                       <input
                         aria-label={`Exam date for ${subject.name}`}
                         className="input"
@@ -200,19 +207,29 @@ export default function AdmitCards() {
                         value={scheduleDates[subject.examId] ?? ""}
                         onChange={(event) => setScheduleDates((current) => ({ ...current, [subject.examId]: event.target.value }))}
                       />
-                      <input
-                        aria-label={`Exam time for ${subject.name}`}
-                        className="input"
-                        type="time"
-                        value={scheduleTimes[subject.examId] ?? ""}
-                        onChange={(event) => setScheduleTimes((current) => ({ ...current, [subject.examId]: event.target.value }))}
-                      />
+                      <div>
+                        <span className="mb-1 block text-xs text-slate-500">Start time</span>
+                        <TimeInput12
+                          label={`Start time for ${subject.name}`}
+                          value={scheduleTimes[subject.examId] ?? ""}
+                          onChange={(time) => setScheduleTimes((current) => ({ ...current, [subject.examId]: time }))}
+                        />
+                      </div>
+                      <div>
+                        <span className="mb-1 block text-xs text-slate-500">End time</span>
+                        <TimeInput12
+                          label={`End time for ${subject.name}`}
+                          value={scheduleEndTimes[subject.examId] ?? ""}
+                          onChange={(endTime) => setScheduleEndTimes((current) => ({ ...current, [subject.examId]: endTime }))}
+                        />
+                      </div>
                       <button
                         type="button"
                         className="btn-ghost"
                         disabled={scheduleUpdate.isPending ||
                           (scheduleDates[subject.examId] || "") === (subject.date ? new Date(subject.date).toISOString().slice(0, 10) : "") &&
-                          (scheduleTimes[subject.examId] || "") === (subject.time || "")}
+                          (scheduleTimes[subject.examId] || "") === (subject.time || "") &&
+                          (scheduleEndTimes[subject.examId] || "") === (subject.endTime || "")}
                         onClick={() => saveSchedule(subject.examId)}
                       >{scheduleUpdate.isPending ? "Saving…" : "Save"}</button>
                     </div>
@@ -224,7 +241,7 @@ export default function AdmitCards() {
               setStudentPage(nextPage);
               setStudentId("");
             }} />
-            <p className="px-4 pb-4 text-xs text-slate-500">Cards are generated with the latest saved student details and exam schedule. Update and save each subject's date and time together.</p>
+            <p className="px-4 pb-4 text-xs text-slate-500">Cards are generated with the latest saved student details and exam schedule. Update and save each subject's date, start time, and end time together. Shifts are numbered in exam order (First Shift, Second Shift, …).</p>
           </section>}
 
           {!classId && <div className="card text-sm text-slate-500">Select a class to manage and issue its admit cards.</div>}
@@ -238,19 +255,20 @@ export default function AdmitCards() {
             <section key={group._id} className="card p-0 overflow-x-auto">
               <div className="flex flex-wrap items-start justify-between gap-3 p-4">
                 <div>
-                  <h2 className="text-lg font-semibold">{group.name}{group.term ? ` · ${group.term}` : ""}{group.year ? ` · ${group.year}` : ""}</h2>
+                  <h2 className="text-lg font-semibold">{examHeading(group)}</h2>
                   <p className="text-sm text-slate-500">{group.class?.name} · Section {group.class?.section || "A"}</p>
                 </div>
                 <button type="button" className="btn-primary justify-center" onClick={() => issueCard(group, null)}>Download whole admit card</button>
               </div>
               <table className="w-full">
-                <thead className="bg-gray-50"><tr><th className="th">Subject</th><th className="th">Subject code</th><th className="th">Exam date</th><th className="th">Exam time</th></tr></thead>
+                <thead className="bg-gray-50"><tr><th className="th">Subject</th><th className="th">Subject code</th><th className="th">Exam date</th><th className="th">Shift</th><th className="th">Exam time</th></tr></thead>
                 <tbody>{group.subjects.map((subject) => (
                   <tr key={subject.examId} className="border-t border-gray-100">
                     <td className="td">{subject.name}</td>
                     <td className="td">{subject.code || "—"}</td>
                     <td className="td">{displayDate(subject.date)}</td>
-                    <td className="td">{displayTime(subject.time)}</td>
+                    <td className="td whitespace-nowrap">{subject.shift}</td>
+                    <td className="td whitespace-nowrap">{formatTimeRange(subject.time, subject.endTime)}</td>
                   </tr>
                 ))}</tbody>
               </table>

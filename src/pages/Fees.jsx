@@ -33,6 +33,31 @@ const academicMonths = Array.from({ length: 12 }, (_, index) => {
   return { month, year: currentAcademicYear + (month < 4 ? 1 : 0) };
 });
 
+const miscCategories = [
+  ["uniform", "Uniform"], ["books", "Books"], ["stationery", "Stationery"], ["shoes", "Shoes / Socks"],
+  ["trip", "Trip / Picnic"], ["event", "Event / Function"], ["exam", "Exam / Board"], ["transport", "Transport"],
+  ["fine", "Fine / Penalty"], ["other", "Other"],
+];
+
+function todayInput() {
+  const date = new Date();
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}
+
+function emptyMiscForm() {
+  return { category: "uniform", title: "", quantity: "1", unitPrice: "", chargedOn: todayInput(), dueDate: "", remarks: "", collectNow: "" };
+}
+
+function paymentTypeLabel(type) {
+  if (type === "monthly") return "Monthly Fee";
+  if (type === "misc") return "Miscellaneous";
+  return "Other / One-Time Fee";
+}
+
+function formatDate(value) {
+  return value ? new Date(value).toLocaleDateString("en-IN") : "—";
+}
+
 function money(value) {
   return `₹${Number(value || 0).toLocaleString("en-IN")}`;
 }
@@ -115,7 +140,7 @@ function StudentFees() {
       {fees.isError && <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{fees.error.response?.data?.error || "Could not load your fee information"}</div>}
       {data && <>
         <div className="mb-4 flex flex-wrap gap-2 border-b border-slate-200 pb-3" role="tablist" aria-label="Fee sections">
-          {[["one-time", "One-time fee"], ["monthly", "Monthly fee"], ["history", "Payment history"]].map(([value, label]) => (
+          {[["one-time", "One-time fee"], ["monthly", "Monthly fee"], ["misc", "Miscellaneous"], ["history", "Payment history"]].map(([value, label]) => (
             <button key={value} type="button" role="tab" aria-selected={section === value} className={section === value ? "btn-primary" : "btn-ghost"} onClick={() => setSection(value)}>{label}</button>
           ))}
         </div>
@@ -150,11 +175,24 @@ function StudentFees() {
           </table>
         </section>}
 
+        {section === "misc" && <section role="tabpanel" className="card p-0 overflow-x-auto">
+          <div className="flex flex-wrap items-end justify-between gap-2 p-4">
+            <div><h2 className="font-semibold">Miscellaneous charges</h2><p className="text-xs text-slate-500">Items and charges added during the session, such as uniform or books.</p></div>
+            <span className="text-sm font-semibold">Total {money(data.miscSummary?.total)} · Paid {money(data.miscSummary?.paid)} · Due {money(data.miscSummary?.due)}</span>
+          </div>
+          <table className="w-full">
+            <thead className="bg-gray-50"><tr><th className="th">Date</th><th className="th">Item</th><th className="th">Category</th><th className="th">Amount</th><th className="th">Paid</th><th className="th">Due</th><th className="th">Status</th></tr></thead>
+            <tbody>{(data.miscFees || []).map((fee) => <tr key={fee._id} className="border-t border-gray-100"><td className="td">{formatDate(fee.chargedOn)}</td><td className="td">{fee.title}{fee.quantity > 1 ? ` × ${fee.quantity}` : ""}</td><td className="td">{fee.categoryLabel}</td><td className="td">{money(fee.amount)}</td><td className="td">{money(fee.paidAmount)}</td><td className="td">{money(fee.dueAmount)}</td><td className="td">{statusFor(fee.amount, fee.paidAmount)}</td></tr>)}
+              {!data.miscFees?.length && <tr><td className="td text-center text-slate-500" colSpan="7">No miscellaneous charges have been added.</td></tr>}
+            </tbody>
+          </table>
+        </section>}
+
         {section === "history" && <section role="tabpanel" className="card p-0 overflow-x-auto">
           <div className="p-4"><h2 className="font-semibold">Payment history</h2></div>
           <table className="w-full">
             <thead className="bg-gray-50"><tr><th className="th">Date</th><th className="th">Type</th><th className="th">Month</th><th className="th">Total</th><th className="th">Paid</th><th className="th">Remaining</th><th className="th">Receipt</th></tr></thead>
-            <tbody>{data.payments.map((payment) => <tr key={payment._id} className="border-t border-gray-100"><td className="td">{new Date(payment.paidAt).toLocaleDateString("en-IN")}</td><td className="td">{payment.type === "monthly" ? "Monthly fee" : "One-time fee"}</td><td className="td">{payment.month ? `${monthNames[payment.month - 1]} ${payment.year}` : "—"}</td><td className="td">{money(payment.totalFee)}</td><td className="td">{money(payment.paidAmount)}</td><td className="td">{money(payment.dueAmount)}</td><td className="td font-mono text-xs">{payment.receiptNo}</td></tr>)}
+            <tbody>{data.payments.map((payment) => <tr key={payment._id} className="border-t border-gray-100"><td className="td">{new Date(payment.paidAt).toLocaleDateString("en-IN")}</td><td className="td">{payment.type === "monthly" ? "Monthly fee" : payment.type === "misc" ? `Misc · ${payment.items?.[0]?.name || ""}` : "One-time fee"}</td><td className="td">{payment.month ? `${monthNames[payment.month - 1]} ${payment.year}` : "—"}</td><td className="td">{money(payment.totalFee)}</td><td className="td">{money(payment.paidAmount)}</td><td className="td">{money(payment.dueAmount)}</td><td className="td font-mono text-xs">{payment.receiptNo}</td></tr>)}
               {!data.payments.length && <tr><td className="td text-center text-slate-500" colSpan="7">No payments have been recorded yet.</td></tr>}
             </tbody>
           </table>
@@ -178,6 +216,7 @@ function AdminFees() {
   const [month, setMonth] = useState(`${currentDate.getMonth() + 1}`);
   const [year, setYear] = useState(`${currentDate.getMonth() >= 3 ? currentDate.getFullYear() : currentDate.getFullYear() - 1}`);
   const [remarks, setRemarks] = useState("");
+  const [miscFeeId, setMiscFeeId] = useState("");
   const [receipt, setReceipt] = useState(null);
   const [reportMonth, setReportMonth] = useState("");
   const [reportYear, setReportYear] = useState(`${currentAcademicYear}`);
@@ -262,9 +301,25 @@ function AdminFees() {
   const monthlyHistoryPaid = management.data?.paymentSummary?.monthlyPaid || 0;
   const monthlyPaidByPeriod = new Map((management.data?.paymentSummary?.monthlyByPeriod || [])
     .map((payment) => [`${payment.month}-${payment.year}`, payment.paidAmount]));
+  const miscFees = management.data?.miscFees || [];
+  const miscTotals = management.data?.miscSummary || { total: 0, paid: 0, due: 0 };
+  const selectedMiscFee = miscFees.find((fee) => fee._id === miscFeeId);
   const due = paymentType === "one-time"
     ? Math.max(0, oneTimeTotal - oneTimePaid)
-    : Math.max(0, monthlyFee - monthlyPaid);
+    : paymentType === "misc"
+      ? selectedMiscFee?.dueAmount || 0
+      : Math.max(0, monthlyFee - monthlyPaid);
+  const paymentTotal = paymentType === "one-time" ? oneTimeTotal : paymentType === "misc" ? selectedMiscFee?.amount || 0 : monthlyFee;
+  const paymentPreviouslyPaid = paymentType === "one-time" ? oneTimePaid : paymentType === "misc" ? selectedMiscFee?.paidAmount || 0 : monthlyPaid;
+  const canCollect = paymentType === "misc" ? Boolean(selectedMiscFee) : Boolean(management.data?.structure);
+
+  function collectMiscFee(fee) {
+    setTab("payment");
+    setPaymentType("misc");
+    setMiscFeeId(fee._id);
+    setAmount(String(fee.dueAmount));
+    savePayment.reset();
+  }
   const reportRows = report.data?.rows || [];
 
   const reportSummary = useMemo(() => report.data?.totals || { totalFee: 0, paidAmount: 0, dueAmount: 0 }, [report.data]);
@@ -273,6 +328,7 @@ function AdminFees() {
     setStudentId(value);
     setPaymentPage(1);
     setReceipt(null);
+    setMiscFeeId("");
     savePayment.reset();
     saveStructure.reset();
   }
@@ -294,6 +350,7 @@ function AdminFees() {
       student: studentId,
       type: paymentType,
       ...(paymentType === "monthly" && { month: Number(month), year: Number(year) }),
+      ...(paymentType === "misc" && { miscFee: miscFeeId }),
       paidAmount: Number(amount),
       remarks,
     });
@@ -309,7 +366,7 @@ function AdminFees() {
       <style>{`@media print { body * { visibility: hidden !important; } .fee-receipt, .fee-receipt * { visibility: visible !important; } .fee-receipt { position: absolute; inset: 0 auto auto 0; width: 100%; } .fee-receipt-actions { display: none !important; } }`}</style>
       <PageHeader title="Fee Payment" subtitle="Manage fee structures, receive payments, and view payment reports" />
       <div className="mb-4 flex flex-wrap gap-2">
-        {[["payment", "Collect payment"], ["structure", "Fee structure"], ["history", "Payment history"], ["report", "Payment report"]].map(([value, label]) => (
+        {[["payment", "Collect payment"], ["structure", "Fee structure"], ["misc", "Miscellaneous fees"], ["history", "Payment history"], ["report", "Payment report"]].map(([value, label]) => (
           <button key={value} type="button" className={tab === value ? "btn-primary" : "btn-ghost"} onClick={() => setTab(value)}>{label}</button>
         ))}
       </div>
@@ -357,14 +414,26 @@ function AdminFees() {
         </form>
       )}
 
+      {tab === "misc" && studentId && management.data && (
+        <MiscFeesPanel
+          student={selectedStudent}
+          miscFees={miscFees}
+          summary={miscTotals}
+          onCollect={collectMiscFee}
+          onReceipt={(payment) => setReceipt({ payment, student: selectedStudent })}
+        />
+      )}
+      {tab === "misc" && receipt && <Receipt payment={receipt.payment} student={receipt.student} />}
+
       {tab === "payment" && studentId && management.data && (
         <div className="space-y-4">
           <section className="card">
             <h2 className="mb-4 text-lg font-semibold">Collect fee payment</h2>
-            {!management.data.structure && <p role="status" className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">Save this student’s fee structure before recording a payment.</p>}
+            {!management.data.structure && paymentType !== "misc" && <p role="status" className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">Save this student’s fee structure before recording a payment.</p>}
             <div className="mb-4 flex flex-wrap gap-2">
               <button type="button" className={paymentType === "one-time" ? "btn-primary" : "btn-ghost"} onClick={() => { setPaymentType("one-time"); setAmount(""); savePayment.reset(); }}>One-time fee</button>
               <button type="button" className={paymentType === "monthly" ? "btn-primary" : "btn-ghost"} onClick={() => { setPaymentType("monthly"); setAmount(""); savePayment.reset(); }}>School fee · monthly</button>
+              <button type="button" className={paymentType === "misc" ? "btn-primary" : "btn-ghost"} onClick={() => { setPaymentType("misc"); setAmount(""); savePayment.reset(); }}>Miscellaneous{miscTotals.due > 0 ? ` · ${money(miscTotals.due)} due` : ""}</button>
             </div>
             {paymentType === "monthly" && (
               <div className="mb-4 grid max-w-xl grid-cols-1 gap-3 sm:grid-cols-2">
@@ -374,20 +443,29 @@ function AdminFees() {
                 <Field label="School fee this month">{money(monthlyFee)}</Field>
               </div>
             )}
+            {paymentType === "misc" && (
+              <div className="mb-4 grid max-w-xl grid-cols-1 gap-3">
+                <Field label="Miscellaneous charge"><select className="input w-full" value={miscFeeId} onChange={(event) => { setMiscFeeId(event.target.value); setAmount(""); savePayment.reset(); }}>
+                  <option value="">Select a charge</option>
+                  {miscFees.filter((fee) => fee.dueAmount > 0 || fee._id === miscFeeId).map((fee) => <option key={fee._id} value={fee._id}>{fee.title}{fee.quantity > 1 ? ` × ${fee.quantity}` : ""} · {formatDate(fee.chargedOn)} · {money(fee.dueAmount)} due</option>)}
+                </select></Field>
+                {!miscFees.some((fee) => fee.dueAmount > 0) && <p className="text-sm text-slate-500">No unpaid miscellaneous charges. Add one from the <button type="button" className="text-brand-700 hover:underline" onClick={() => setTab("misc")}>Miscellaneous fees</button> tab.</p>}
+              </div>
+            )}
             {paymentType === "one-time" && (
               <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 {management.data.items.map((item) => <div key={item.name} className="flex justify-between rounded-lg bg-slate-50 px-3 py-2 text-sm"><span>{item.name}</span><span className="font-medium">{money(item.amount)}</span></div>)}
               </div>
             )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="rounded-xl bg-slate-50 p-3"><span className="block text-xs text-slate-500">Total fee</span><strong>{money(paymentType === "one-time" ? oneTimeTotal : monthlyFee)}</strong></div>
-              <div className="rounded-xl bg-slate-50 p-3"><span className="block text-xs text-slate-500">Previously paid</span><strong>{money(paymentType === "one-time" ? oneTimePaid : monthlyPaid)}</strong></div>
+              <div className="rounded-xl bg-slate-50 p-3"><span className="block text-xs text-slate-500">Total fee</span><strong>{money(paymentTotal)}</strong></div>
+              <div className="rounded-xl bg-slate-50 p-3"><span className="block text-xs text-slate-500">Previously paid</span><strong>{money(paymentPreviouslyPaid)}</strong></div>
               <div className="rounded-xl bg-amber-50 p-3"><span className="block text-xs text-amber-700">Due amount</span><strong className="text-amber-900">{money(due)}</strong></div>
             </div>
             <form className="mt-4 grid grid-cols-1 items-end gap-3 sm:grid-cols-3" onSubmit={calculatePayment}>
-              <Field label="This payment"><div className="relative"><span className="absolute left-3 top-2.5 text-slate-400">₹</span><input className="input w-full pl-8" type="number" min="0.01" max={due} step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} required disabled={!due || !management.data.structure} /></div></Field>
+              <Field label="This payment"><div className="relative"><span className="absolute left-3 top-2.5 text-slate-400">₹</span><input className="input w-full pl-8" type="number" min="0.01" max={due} step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} required disabled={!due || !canCollect} /></div></Field>
               <Field label="Remarks"><input className="input w-full" value={remarks} onChange={(event) => setRemarks(event.target.value)} placeholder="Optional" /></Field>
-              <button className="btn-primary justify-center" disabled={savePayment.isPending || !due || !management.data.structure || Number(amount) > due}>{savePayment.isPending ? "Saving…" : "Calculate & save payment"}</button>
+              <button className="btn-primary justify-center" disabled={savePayment.isPending || !due || !canCollect || Number(amount) > due}>{savePayment.isPending ? "Saving…" : "Calculate & save payment"}</button>
             </form>
             {savePayment.isError && <p role="alert" className="mt-3 text-sm text-red-600">{savePayment.error.response?.data?.error || "Could not save payment"}</p>}
           </section>
@@ -410,17 +488,18 @@ function AdminFees() {
       {tab === "history" && studentId && management.data && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {[["Total", oneTimeTotal + monthlyHistoryTotal], ["Paid", oneTimePaid + monthlyHistoryPaid], ["Due", Math.max(0, oneTimeTotal - oneTimePaid) + Math.max(0, monthlyHistoryTotal - monthlyHistoryPaid)]].map(([label, value]) => <div key={label} className="card"><span className="block text-sm text-slate-500">{label}</span><strong className="mt-1 block text-xl">{money(value)}</strong></div>)}
+            {[["Total", oneTimeTotal + monthlyHistoryTotal + miscTotals.total], ["Paid", oneTimePaid + monthlyHistoryPaid + miscTotals.paid], ["Due", Math.max(0, oneTimeTotal - oneTimePaid) + Math.max(0, monthlyHistoryTotal - monthlyHistoryPaid) + miscTotals.due]].map(([label, value]) => <div key={label} className="card"><span className="block text-sm text-slate-500">{label}</span><strong className="mt-1 block text-xl">{money(value)}</strong></div>)}
           </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="card"><h3 className="mb-2 font-semibold">One-time</h3><div className="text-sm">Total {money(oneTimeTotal)} · Paid {money(oneTimePaid)} · Due {money(Math.max(0, oneTimeTotal - oneTimePaid))}</div></div>
             <div className="card"><h3 className="mb-2 font-semibold">Monthly</h3><div className="text-sm">Total {money(monthlyHistoryTotal)} · Paid {money(monthlyHistoryPaid)} · Due {money(Math.max(0, monthlyHistoryTotal - monthlyHistoryPaid))}</div></div>
+            <div className="card"><h3 className="mb-2 font-semibold">Miscellaneous</h3><div className="text-sm">Total {money(miscTotals.total)} · Paid {money(miscTotals.paid)} · Due {money(miscTotals.due)}</div></div>
           </div>
           <section className="card p-0 overflow-x-auto">
             <div className="p-4"><h2 className="font-semibold">Payment history · {selectedStudent.user?.name} · Roll {selectedStudent.rollNo || "—"}</h2></div>
             <table className="w-full">
               <thead className="bg-gray-50"><tr><th className="th">Date</th><th className="th">Type</th><th className="th">Month</th><th className="th">Total</th><th className="th">Paid</th><th className="th">Due after payment</th><th className="th">Status</th><th className="th">Receipt</th></tr></thead>
-              <tbody>{management.data.payments.map((payment) => <tr key={payment._id} className="border-t border-gray-100"><td className="td">{new Date(payment.paidAt).toLocaleDateString("en-IN")}</td><td className="td">{payment.type === "monthly" ? "Monthly Fee" : "Other / One-Time Fee"}</td><td className="td">{payment.month ? `${monthNames[payment.month - 1]} ${payment.year}` : "—"}</td><td className="td">{money(payment.totalFee)}</td><td className="td">{money(payment.paidAmount)}</td><td className="td">{money(payment.dueAmount)}</td><td className="td">{statusFor(payment.totalFee, payment.totalFee - payment.dueAmount)}</td><td className="td"><button type="button" className="text-brand-700 hover:underline" onClick={() => setReceipt({ payment, student: selectedStudent })}>View / Print</button></td></tr>)}
+              <tbody>{management.data.payments.map((payment) => <tr key={payment._id} className="border-t border-gray-100"><td className="td">{new Date(payment.paidAt).toLocaleDateString("en-IN")}</td><td className="td">{paymentTypeLabel(payment.type)}{payment.type === "misc" && payment.items?.[0] ? ` · ${payment.items[0].name}` : ""}</td><td className="td">{payment.month ? `${monthNames[payment.month - 1]} ${payment.year}` : "—"}</td><td className="td">{money(payment.totalFee)}</td><td className="td">{money(payment.paidAmount)}</td><td className="td">{money(payment.dueAmount)}</td><td className="td">{statusFor(payment.totalFee, payment.totalFee - payment.dueAmount)}</td><td className="td"><button type="button" className="text-brand-700 hover:underline" onClick={() => setReceipt({ payment, student: selectedStudent })}>View / Print</button></td></tr>)}
                 {!management.data.payments.length && <tr><td className="td text-center text-slate-500" colSpan="8">No payments recorded for this student.</td></tr>}
               </tbody>
             </table>
@@ -445,7 +524,7 @@ function AdminFees() {
           <div className="card p-0 overflow-x-auto">
             <table className="w-full">
               <thead className="bg-gray-50"><tr><th className="th">Roll No.</th><th className="th">Student</th><th className="th">Class</th><th className="th">Type</th><th className="th">Month</th><th className="th">Total fee</th><th className="th">Paid</th><th className="th">Due</th><th className="th">Status</th><th className="th">Date</th></tr></thead>
-              <tbody>{reportRows.map((row, index) => <tr key={`${row.student._id}-${row.type}-${row.year || "once"}-${row.month || "once"}-${index}`} className="border-t border-gray-100"><td className="td">{row.student.rollNo || "—"}</td><td className="td">{row.student.user?.name || "—"}</td><td className="td">{row.student.class ? `${row.student.class.name} · ${row.student.class.section || "A"}` : "—"}</td><td className="td">{row.type === "monthly" ? "Monthly Fee" : "Other / One-Time Fee"}</td><td className="td">{row.month ? `${monthNames[row.month - 1]} ${row.year}` : "—"}</td><td className="td">{money(row.totalFee)}</td><td className="td">{money(row.paidAmount)}</td><td className="td">{money(row.dueAmount)}</td><td className="td">{statusFor(row.totalFee, row.paidAmount)}</td><td className="td">{row.date ? new Date(row.date).toLocaleDateString("en-IN") : "—"}</td></tr>)}
+              <tbody>{reportRows.map((row, index) => <tr key={`${row.student._id}-${row.type}-${row.year || "once"}-${row.month || "once"}-${index}`} className="border-t border-gray-100"><td className="td">{row.student.rollNo || "—"}</td><td className="td">{row.student.user?.name || "—"}</td><td className="td">{row.student.class ? `${row.student.class.name} · ${row.student.class.section || "A"}` : "—"}</td><td className="td">{paymentTypeLabel(row.type)}{row.type === "misc" && row.title ? ` · ${row.title}` : ""}</td><td className="td">{row.month ? `${monthNames[row.month - 1]} ${row.year}` : "—"}</td><td className="td">{money(row.totalFee)}</td><td className="td">{money(row.paidAmount)}</td><td className="td">{money(row.dueAmount)}</td><td className="td">{statusFor(row.totalFee, row.paidAmount)}</td><td className="td">{row.date ? new Date(row.date).toLocaleDateString("en-IN") : "—"}</td></tr>)}
                 {!report.isLoading && !report.isError && !reportRows.length && <tr><td className="td text-center text-slate-500" colSpan="10">No fee report records found.</td></tr>}
               </tbody>
             </table>
@@ -478,14 +557,131 @@ function Receipt({ payment, student }) {
         <div><strong>Date:</strong> {new Date(payment.paidAt).toLocaleDateString("en-IN")}</div>
         {payment.type === "monthly" && <div className="col-span-2"><strong>Month:</strong> {monthNames[payment.month - 1]} {payment.year}</div>}
       </div>
-      {payment.type === "one-time" && <div className="mb-4 space-y-1 text-sm">{payment.items.map((item) => <div key={item.name} className="flex justify-between"><span>{item.name}</span><span>{money(item.amount)}</span></div>)}</div>}
+      {payment.type !== "monthly" && <div className="mb-4 space-y-1 text-sm">{payment.items.map((item) => <div key={item.name} className="flex justify-between"><span>{item.name}</span><span>{money(item.amount)}</span></div>)}</div>}
       <div className="space-y-2 border-t border-slate-200 pt-3 text-sm">
-        <div className="flex justify-between"><span>{payment.type === "monthly" ? "Monthly Fee" : "Total Fees"}</span><strong>{money(payment.totalFee)}</strong></div>
+        <div className="flex justify-between"><span>{payment.type === "monthly" ? "Monthly Fee" : payment.type === "misc" ? "Charge Amount" : "Total Fees"}</span><strong>{money(payment.totalFee)}</strong></div>
         <div className="flex justify-between"><span>This Payment</span><strong>{money(payment.paidAmount)}</strong></div>
         <div className="flex justify-between"><span>Total Paid</span><strong>{money(totalPaid)}</strong></div>
         <div className="flex justify-between"><span>Remaining Fee</span><strong>{money(payment.dueAmount)}</strong></div>
       </div>
       <div className="mt-12 flex justify-end"><div className="min-w-52 border-t border-slate-500 pt-2 text-center text-sm">Director Signature</div></div>
     </section>
+  );
+}
+
+function MiscFeesPanel({ student, miscFees, summary, onCollect, onReceipt }) {
+  const qc = useQueryClient();
+  const [form, setForm] = useState(emptyMiscForm);
+  const [editingId, setEditingId] = useState("");
+  const amount = Math.round(Number(form.quantity || 0) * Number(form.unitPrice || 0) * 100) / 100;
+
+  function refresh() {
+    qc.invalidateQueries({ queryKey: ["fee-management", student._id] });
+    qc.invalidateQueries({ queryKey: ["fee-report"] });
+  }
+  function resetForm() {
+    setForm(emptyMiscForm());
+    setEditingId("");
+  }
+
+  const saveCharge = useMutation({
+    mutationFn: (body) => editingId ? api.put(`/fees/misc/${editingId}`, body) : api.post("/fees/misc", body),
+    onSuccess: ({ data }) => {
+      refresh();
+      if (data?.payment) onReceipt(data.payment);
+      resetForm();
+    },
+  });
+  const deleteCharge = useMutation({
+    mutationFn: (id) => api.delete(`/fees/misc/${id}`),
+    onSuccess: refresh,
+  });
+
+  function submit(event) {
+    event.preventDefault();
+    const body = {
+      category: form.category,
+      title: form.title,
+      quantity: Number(form.quantity || 1),
+      unitPrice: Number(form.unitPrice),
+      chargedOn: form.chargedOn || undefined,
+      dueDate: form.dueDate || undefined,
+      remarks: form.remarks || undefined,
+    };
+    saveCharge.mutate(editingId ? body : { ...body, student: student._id, collectNow: Number(form.collectNow || 0) });
+  }
+
+  function startEdit(fee) {
+    saveCharge.reset();
+    setEditingId(fee._id);
+    setForm({
+      category: fee.category || "other",
+      title: fee.title,
+      quantity: String(fee.quantity || 1),
+      unitPrice: String(fee.unitPrice ?? fee.amount),
+      chargedOn: fee.chargedOn ? new Date(fee.chargedOn).toISOString().slice(0, 10) : todayInput(),
+      dueDate: fee.dueDate ? new Date(fee.dueDate).toISOString().slice(0, 10) : "",
+      remarks: fee.remarks || "",
+      collectNow: "",
+    });
+  }
+
+  return (
+    <div className="space-y-4">
+      <form className="card" onSubmit={submit}>
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">{editingId ? "Edit miscellaneous charge" : "Add miscellaneous charge"} · {student.user?.name}</h2>
+            <p className="text-sm text-slate-500">For anything bought or charged during the session outside the fee structure — e.g. a uniform bought in September, extra books, a trip, or a fine.</p>
+          </div>
+          <div className="grid grid-cols-3 gap-3 text-right text-sm">
+            <div><span className="block text-xs text-slate-500">Charged</span><strong>{money(summary.total)}</strong></div>
+            <div><span className="block text-xs text-slate-500">Collected</span><strong className="text-green-700">{money(summary.paid)}</strong></div>
+            <div><span className="block text-xs text-amber-700">Due</span><strong className="text-amber-900">{money(summary.due)}</strong></div>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Field label="Category"><select className="input w-full" value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}>{miscCategories.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
+          <Field label="Item / description"><input className="input w-full" maxLength={120} required value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} placeholder="e.g. Winter uniform set" /></Field>
+          <Field label="Quantity"><input className="input w-full" type="number" min="1" max="1000" step="1" required value={form.quantity} onChange={(event) => setForm({ ...form, quantity: event.target.value })} /></Field>
+          <Field label="Price per item"><div className="relative"><span className="absolute left-3 top-2.5 text-slate-400">₹</span><input className="input w-full pl-8" type="number" min="0.01" step="0.01" required value={form.unitPrice} onChange={(event) => setForm({ ...form, unitPrice: event.target.value })} /></div></Field>
+          <Field label="Date charged"><input className="input w-full" type="date" value={form.chargedOn} onChange={(event) => setForm({ ...form, chargedOn: event.target.value })} /></Field>
+          <Field label="Due date (optional)"><input className="input w-full" type="date" value={form.dueDate} onChange={(event) => setForm({ ...form, dueDate: event.target.value })} /></Field>
+          <Field label="Remarks"><input className="input w-full" maxLength={500} value={form.remarks} onChange={(event) => setForm({ ...form, remarks: event.target.value })} placeholder="Optional" /></Field>
+          {!editingId && <Field label="Collect now (optional)"><div className="relative"><span className="absolute left-3 top-2.5 text-slate-400">₹</span><input className="input w-full pl-8" type="number" min="0" max={amount || undefined} step="0.01" value={form.collectNow} onChange={(event) => setForm({ ...form, collectNow: event.target.value })} placeholder="0" /></div></Field>}
+        </div>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="font-semibold">Charge amount: {money(amount)}{!editingId && Number(form.collectNow) > 0 && <span className="ml-3 text-sm font-normal text-slate-500">Collecting {money(form.collectNow)} now · {money(Math.max(0, amount - Number(form.collectNow)))} stays due</span>}</p>
+          <div className="flex gap-2">
+            {editingId && <button type="button" className="btn-ghost" onClick={() => { resetForm(); saveCharge.reset(); }}>Cancel edit</button>}
+            <button className="btn-primary justify-center" disabled={saveCharge.isPending || amount <= 0 || (!editingId && Number(form.collectNow) > amount)}>{saveCharge.isPending ? "Saving…" : editingId ? "Save changes" : Number(form.collectNow) > 0 ? "Add charge & save payment" : "Add charge"}</button>
+          </div>
+        </div>
+        {saveCharge.isError && <p role="alert" className="mt-3 text-sm text-red-600">{saveCharge.error.response?.data?.error || "Could not save the charge"}</p>}
+        {saveCharge.isSuccess && <p className="mt-3 text-sm text-green-700">Charge saved.</p>}
+      </form>
+
+      <section className="card p-0 overflow-x-auto">
+        <div className="p-4"><h3 className="font-semibold">Miscellaneous charges this student has</h3></div>
+        <table className="w-full">
+          <thead className="bg-gray-50"><tr><th className="th">Date</th><th className="th">Item</th><th className="th">Category</th><th className="th">Amount</th><th className="th">Paid</th><th className="th">Due</th><th className="th">Status</th><th className="th">Actions</th></tr></thead>
+          <tbody>{miscFees.map((fee) => <tr key={fee._id} className="border-t border-gray-100">
+            <td className="td">{formatDate(fee.chargedOn)}</td>
+            <td className="td"><div>{fee.title}{fee.quantity > 1 ? ` × ${fee.quantity}` : ""}</div>{fee.dueDate && <div className="text-xs text-slate-500">Due by {formatDate(fee.dueDate)}</div>}</td>
+            <td className="td">{fee.categoryLabel}</td>
+            <td className="td">{money(fee.amount)}</td><td className="td">{money(fee.paidAmount)}</td><td className="td">{money(fee.dueAmount)}</td>
+            <td className="td"><span className={`rounded px-2 py-0.5 text-xs ${fee.dueAmount === 0 ? "bg-green-100 text-green-700" : fee.paidAmount > 0 ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}`}>{statusFor(fee.amount, fee.paidAmount)}</span></td>
+            <td className="td whitespace-nowrap">
+              {fee.dueAmount > 0 && <button type="button" className="mr-3 text-green-700 hover:underline" onClick={() => onCollect(fee)}>Collect</button>}
+              <button type="button" className="mr-3 text-brand-700 hover:underline" onClick={() => startEdit(fee)}>Edit</button>
+              {fee.paidAmount === 0 && <button type="button" className="text-red-600 hover:underline" onClick={() => confirm(`Delete the charge "${fee.title}"?`) && deleteCharge.mutate(fee._id)}>Delete</button>}
+            </td>
+          </tr>)}
+            {!miscFees.length && <tr><td className="td text-center text-slate-500" colSpan="8">No miscellaneous charges yet.</td></tr>}
+          </tbody>
+        </table>
+        {deleteCharge.isError && <p role="alert" className="p-4 text-sm text-red-600">{deleteCharge.error.response?.data?.error || "Could not delete the charge"}</p>}
+      </section>
+    </div>
   );
 }
