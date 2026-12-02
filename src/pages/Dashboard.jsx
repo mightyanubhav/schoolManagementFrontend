@@ -4,14 +4,18 @@ import { api } from "../api/client";
 import { PageHeader } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 
-function Stat({ label, value, hint }) {
-  return (
-    <div className="card min-w-0 transition duration-200 hover:-translate-y-0.5 hover:shadow-md">
+function Stat({ label, value, hint, to }) {
+  const content = (
+    <>
       <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">{label}</div>
       <div className="mt-2 break-words text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">{value ?? "—"}</div>
       {hint && <div className="mt-1 text-xs text-slate-500">{hint}</div>}
-    </div>
+    </>
   );
+  const className = "card min-w-0 block transition duration-200 hover:-translate-y-0.5 hover:shadow-md";
+  return to
+    ? <Link to={to} className={`${className} hover:border-brand-200`}>{content}</Link>
+    : <div className={className}>{content}</div>;
 }
 
 export default function Dashboard() {
@@ -39,10 +43,13 @@ export default function Dashboard() {
   const fees = useQuery({
     queryKey: ["dashboard-fees", userId],
     queryFn: async () => {
-      const response = await api.get("/fees", { params: { limit: 1 } });
-      return { pending: Number(response.headers["x-total-pending"] || 0) };
+      const now = new Date();
+      const academicYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+      const response = await api.get("/fees/report", { params: { year: academicYear, limit: 1 } });
+      return { pending: Number(response.data?.dueToDate ?? response.data?.totals?.dueAmount ?? 0) };
     },
     enabled: isAdmin,
+    staleTime: 60_000,
   });
   const timetableReviews = useQuery({
     queryKey: ["timetable-reviews", userId],
@@ -89,7 +96,7 @@ export default function Dashboard() {
         <Stat label="Students" value={students.data?.total} />
         {isAdmin && <Stat label="Teachers" value={teachers.data?.total} />}
         <Stat label="Classes" value={classes.data?.length} />
-        {isAdmin && <Stat label="Pending Fees" value={pendingFees != null ? `₹${pendingFees.toLocaleString("en-IN")}` : "—"} />}
+        {isAdmin && <Stat label="Pending Fees" to="/fees?tab=report" hint={fees.isError ? (fees.error?.response?.data?.error || "Could not load fees") : "View fee details →"} value={pendingFees != null ? `₹${pendingFees.toLocaleString("en-IN")}` : "—"} />}
       </div>}
 
       {isAdmin && timetableReviews.data?.length > 0 && <section role="status" className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 sm:mt-6">

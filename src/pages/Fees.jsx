@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { Field, PageHeader } from "../components/ui";
@@ -205,7 +206,11 @@ function StudentFees() {
 
 function AdminFees() {
   const qc = useQueryClient();
-  const [tab, setTab] = useState("payment");
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState(() => {
+    const requested = searchParams.get("tab");
+    return ["payment", "structure", "misc", "history", "report"].includes(requested) ? requested : "payment";
+  });
   const [studentSearch, setStudentSearch] = useState("");
   const [studentPage, setStudentPage] = useState(1);
   const [studentId, setStudentId] = useState("");
