@@ -6,6 +6,8 @@ import { Field, PageHeader } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import Pagination from "../components/Pagination";
 import { useDebouncedSearch } from "../hooks/useDebouncedSearch";
+import DateInput from "../components/DateInput";
+import { formatDate, toDateInput } from "../utils/date";
 
 const feeFields = [
   ["admissionFee", "Admission Fee"],
@@ -35,7 +37,8 @@ const academicMonths = Array.from({ length: 12 }, (_, index) => {
 });
 
 const miscCategories = [
-  ["uniform", "Uniform"], ["books", "Books"], ["stationery", "Stationery"], ["shoes", "Shoes / Socks"],
+  ["uniform", "Uniform"], ["tie", "Tie"], ["belt", "Belt"], ["idCard", "ID Card"], ["schoolDiary", "School Diary"],
+  ["books", "Books"], ["stationery", "Stationery"], ["shoes", "Shoes / Socks"],
   ["trip", "Trip / Picnic"], ["event", "Event / Function"], ["exam", "Exam / Board"], ["transport", "Transport"],
   ["fine", "Fine / Penalty"], ["other", "Other"],
 ];
@@ -53,10 +56,6 @@ function paymentTypeLabel(type) {
   if (type === "monthly") return "Monthly Fee";
   if (type === "misc") return "Miscellaneous";
   return "Other / One-Time Fee";
-}
-
-function formatDate(value) {
-  return value ? new Date(value).toLocaleDateString("en-IN") : "—";
 }
 
 function money(value) {
@@ -103,7 +102,7 @@ export default function Fees() {
               <tr key={fee._id} className="border-t border-gray-100">
                 <td className="td">{fee.student?.user?.name}</td><td className="td">{fee.title}</td><td className="td">{money(fee.amount)}</td>
                 <td className="td"><span className={`rounded px-2 py-0.5 text-xs ${fee.status === "paid" ? "bg-green-100 text-green-700" : fee.status === "partial" ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}`}>{fee.status}</span></td>
-                <td className="td">{fee.dueDate?.slice(0, 10) || "—"}</td>
+                <td className="td">{formatDate(fee.dueDate)}</td>
               </tr>
             ))}
             {!fees.isLoading && !fees.isError && !fees.data?.items?.length && <tr><td className="td text-center text-slate-500" colSpan="5">No fees found</td></tr>}
@@ -130,6 +129,12 @@ function StudentFees() {
   });
   const data = fees.data;
   const monthlyRecords = data?.monthlyDues?.filter((item) => item.state !== "upcoming") || [];
+  const totalFees = data?.totals?.total || 0;
+  const totalPaid = data?.totals?.paid || 0;
+  // Owed today: one-time and misc balances plus months that have already started.
+  const dueNow = (data?.structure?.oneTimeDue || 0)
+    + monthlyRecords.reduce((sum, item) => sum + item.dueAmount, 0)
+    + (data?.miscSummary?.due || 0);
 
   return (
     <div>
@@ -140,6 +145,12 @@ function StudentFees() {
       {fees.isLoading && <div className="card text-sm text-slate-500">Loading fee information…</div>}
       {fees.isError && <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{fees.error.response?.data?.error || "Could not load your fee information"}</div>}
       {data && <>
+        <section className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Fee totals">
+          <div className="card"><span className="block text-sm text-slate-500">Total fees · {data.academicYear}–{data.academicYear + 1}</span><strong className="mt-1 block text-xl">{money(totalFees)}</strong><span className="mt-1 block text-xs text-slate-500">One-time + monthly + miscellaneous</span></div>
+          <div className="card"><span className="block text-sm text-slate-500">Total paid</span><strong className="mt-1 block text-xl text-green-700">{money(totalPaid)}</strong></div>
+          <div className="card"><span className="block text-sm text-amber-700">Due now</span><strong className="mt-1 block text-xl text-amber-900">{money(dueNow)}</strong><span className="mt-1 block text-xs text-slate-500">Up to the current month</span></div>
+          <div className="card"><span className="block text-sm text-slate-500">Balance for the session</span><strong className="mt-1 block text-xl">{money(Math.max(0, totalFees - totalPaid))}</strong><span className="mt-1 block text-xs text-slate-500">Includes upcoming months</span></div>
+        </section>
         <div className="mb-4 flex flex-wrap gap-2 border-b border-slate-200 pb-3" role="tablist" aria-label="Fee sections">
           {[["one-time", "One-time fee"], ["monthly", "Monthly fee"], ["misc", "Miscellaneous"], ["history", "Payment history"]].map(([value, label]) => (
             <button key={value} type="button" role="tab" aria-selected={section === value} className={section === value ? "btn-primary" : "btn-ghost"} onClick={() => setSection(value)}>{label}</button>
@@ -160,7 +171,7 @@ function StudentFees() {
           {data.legacyFees.length > 0 && <section className="card p-0 overflow-x-auto">
             <div className="p-4"><h3 className="font-semibold">Other fee records</h3><p className="text-xs text-slate-500">Earlier fee records, including any unpaid balance.</p></div>
             <table className="w-full"><thead className="bg-gray-50"><tr><th className="th">Fee</th><th className="th">Amount</th><th className="th">Status</th><th className="th">Due date</th></tr></thead>
-              <tbody>{data.legacyFees.map((fee) => <tr key={fee._id} className="border-t border-gray-100"><td className="td">{fee.label}</td><td className="td">{money(fee.amount)}</td><td className="td capitalize">{fee.status}</td><td className="td">{fee.dueDate ? new Date(fee.dueDate).toLocaleDateString("en-IN") : "—"}</td></tr>)}</tbody>
+              <tbody>{data.legacyFees.map((fee) => <tr key={fee._id} className="border-t border-gray-100"><td className="td">{fee.label}</td><td className="td">{money(fee.amount)}</td><td className="td capitalize">{fee.status}</td><td className="td">{formatDate(fee.dueDate)}</td></tr>)}</tbody>
             </table>
           </section>}
           {!data.structure && !data.legacyFees.length && <div className="card text-sm text-slate-500">No one-time fee records are available.</div>}
@@ -193,7 +204,7 @@ function StudentFees() {
           <div className="p-4"><h2 className="font-semibold">Payment history</h2></div>
           <table className="w-full">
             <thead className="bg-gray-50"><tr><th className="th">Date</th><th className="th">Type</th><th className="th">Month</th><th className="th">Total</th><th className="th">Paid</th><th className="th">Remaining</th><th className="th">Receipt</th></tr></thead>
-            <tbody>{data.payments.map((payment) => <tr key={payment._id} className="border-t border-gray-100"><td className="td">{new Date(payment.paidAt).toLocaleDateString("en-IN")}</td><td className="td">{payment.type === "monthly" ? "Monthly fee" : payment.type === "misc" ? `Misc · ${payment.items?.[0]?.name || ""}` : "One-time fee"}</td><td className="td">{payment.month ? `${monthNames[payment.month - 1]} ${payment.year}` : "—"}</td><td className="td">{money(payment.totalFee)}</td><td className="td">{money(payment.paidAmount)}</td><td className="td">{money(payment.dueAmount)}</td><td className="td font-mono text-xs">{payment.receiptNo}</td></tr>)}
+            <tbody>{data.payments.map((payment) => <tr key={payment._id} className="border-t border-gray-100"><td className="td">{formatDate(payment.paidAt)}</td><td className="td">{payment.type === "monthly" ? "Monthly fee" : payment.type === "misc" ? `Misc · ${payment.items?.[0]?.name || ""}` : "One-time fee"}</td><td className="td">{payment.month ? `${monthNames[payment.month - 1]} ${payment.year}` : "—"}</td><td className="td">{money(payment.totalFee)}</td><td className="td">{money(payment.paidAmount)}</td><td className="td">{money(payment.dueAmount)}</td><td className="td font-mono text-xs">{payment.receiptNo}</td></tr>)}
               {!data.payments.length && <tr><td className="td text-center text-slate-500" colSpan="7">No payments have been recorded yet.</td></tr>}
             </tbody>
           </table>
@@ -347,6 +358,7 @@ function AdminFees() {
 
   const oneTimeStructureTotal = feeFields.filter(([key]) => key !== "schoolFee")
     .reduce((sum, [key]) => sum + Number(structureForm[key] || 0), 0);
+  const admissionStructureTotal = oneTimeStructureTotal + Number(structureForm.schoolFee || 0);
 
   function calculatePayment(event) {
     event.preventDefault();
@@ -396,8 +408,9 @@ function AdminFees() {
             <div><h2 className="text-lg font-semibold">Fee account · {selectedStudent.user?.name}</h2><p className="text-sm text-slate-500">Set this student’s fee heads, recurring tuition, and any opening balance carried forward.</p></div>
             <div className="rounded-xl bg-slate-50 px-4 py-2 text-right"><span className="block text-xs text-slate-500">Current one-time balance</span><strong className="text-lg">{money(Math.max(0, oneTimeTotal - oneTimePaid))}</strong></div>
           </div>
-          <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border border-slate-100 p-3"><span className="block text-xs text-slate-500">One-time charges</span><strong>{money(oneTimeStructureTotal)}</strong></div>
+            <div className="rounded-xl border border-slate-200 bg-brand-50 p-3"><span className="block text-xs text-slate-500">Total at admission (one-time + 1st month)</span><strong>{money(admissionStructureTotal)}</strong></div>
             <div className="rounded-xl border border-slate-100 p-3"><span className="block text-xs text-slate-500">Collected</span><strong className="text-green-700">{money(oneTimePaid)}</strong></div>
             <div className="rounded-xl border border-slate-100 p-3"><span className="block text-xs text-slate-500">School fee per month</span><strong>{money(structureForm.schoolFee)}</strong></div>
           </div>
@@ -411,7 +424,7 @@ function AdminFees() {
           </div>
           <div className="mt-5 max-w-sm"><Field label="School fee (due every month)"><div className="relative"><span className="absolute left-3 top-2.5 text-slate-400">₹</span><input className="input w-full pl-8" type="number" min="0" step="0.01" value={structureForm.schoolFee} onChange={(event) => setStructureForm({ ...structureForm, schoolFee: event.target.value })} /></div></Field><p className="mt-1 text-xs text-slate-500">This amount is charged each month after the one-time fee heads.</p></div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <p className="font-semibold">One-time charges: {money(oneTimeStructureTotal)} <span className="ml-3 text-sm font-normal text-slate-500">Balance after saved payments: {money(Math.max(0, oneTimeStructureTotal - oneTimePaid))}</span></p>
+            <p className="font-semibold">One-time charges: {money(oneTimeStructureTotal)} · Total with first month's school fee: {money(admissionStructureTotal)} <span className="ml-3 text-sm font-normal text-slate-500">Balance after saved payments: {money(Math.max(0, oneTimeStructureTotal - oneTimePaid))}</span></p>
             <button className="btn-primary justify-center" disabled={saveStructure.isPending}>{saveStructure.isPending ? "Saving…" : "Save fee structure"}</button>
           </div>
           {saveStructure.isError && <p role="alert" className="mt-3 text-sm text-red-600">{saveStructure.error.response?.data?.error || "Could not save fee structure"}</p>}
@@ -504,7 +517,7 @@ function AdminFees() {
             <div className="p-4"><h2 className="font-semibold">Payment history · {selectedStudent.user?.name} · Roll {selectedStudent.rollNo || "—"}</h2></div>
             <table className="w-full">
               <thead className="bg-gray-50"><tr><th className="th">Date</th><th className="th">Type</th><th className="th">Month</th><th className="th">Total</th><th className="th">Paid</th><th className="th">Due after payment</th><th className="th">Status</th><th className="th">Receipt</th></tr></thead>
-              <tbody>{management.data.payments.map((payment) => <tr key={payment._id} className="border-t border-gray-100"><td className="td">{new Date(payment.paidAt).toLocaleDateString("en-IN")}</td><td className="td">{paymentTypeLabel(payment.type)}{payment.type === "misc" && payment.items?.[0] ? ` · ${payment.items[0].name}` : ""}</td><td className="td">{payment.month ? `${monthNames[payment.month - 1]} ${payment.year}` : "—"}</td><td className="td">{money(payment.totalFee)}</td><td className="td">{money(payment.paidAmount)}</td><td className="td">{money(payment.dueAmount)}</td><td className="td">{statusFor(payment.totalFee, payment.totalFee - payment.dueAmount)}</td><td className="td"><button type="button" className="text-brand-700 hover:underline" onClick={() => setReceipt({ payment, student: selectedStudent })}>View / Print</button></td></tr>)}
+              <tbody>{management.data.payments.map((payment) => <tr key={payment._id} className="border-t border-gray-100"><td className="td">{formatDate(payment.paidAt)}</td><td className="td">{paymentTypeLabel(payment.type)}{payment.type === "misc" && payment.items?.[0] ? ` · ${payment.items[0].name}` : ""}</td><td className="td">{payment.month ? `${monthNames[payment.month - 1]} ${payment.year}` : "—"}</td><td className="td">{money(payment.totalFee)}</td><td className="td">{money(payment.paidAmount)}</td><td className="td">{money(payment.dueAmount)}</td><td className="td">{statusFor(payment.totalFee, payment.totalFee - payment.dueAmount)}</td><td className="td"><button type="button" className="text-brand-700 hover:underline" onClick={() => setReceipt({ payment, student: selectedStudent })}>View / Print</button></td></tr>)}
                 {!management.data.payments.length && <tr><td className="td text-center text-slate-500" colSpan="8">No payments recorded for this student.</td></tr>}
               </tbody>
             </table>
@@ -529,7 +542,7 @@ function AdminFees() {
           <div className="card p-0 overflow-x-auto">
             <table className="w-full">
               <thead className="bg-gray-50"><tr><th className="th">Roll No.</th><th className="th">Student</th><th className="th">Class</th><th className="th">Type</th><th className="th">Month</th><th className="th">Total fee</th><th className="th">Paid</th><th className="th">Due</th><th className="th">Status</th><th className="th">Date</th></tr></thead>
-              <tbody>{reportRows.map((row, index) => <tr key={`${row.student._id}-${row.type}-${row.year || "once"}-${row.month || "once"}-${index}`} className="border-t border-gray-100"><td className="td">{row.student.rollNo || "—"}</td><td className="td">{row.student.user?.name || "—"}</td><td className="td">{row.student.class ? `${row.student.class.name} · ${row.student.class.section || "A"}` : "—"}</td><td className="td">{paymentTypeLabel(row.type)}{row.type === "misc" && row.title ? ` · ${row.title}` : ""}</td><td className="td">{row.month ? `${monthNames[row.month - 1]} ${row.year}` : "—"}</td><td className="td">{money(row.totalFee)}</td><td className="td">{money(row.paidAmount)}</td><td className="td">{money(row.dueAmount)}</td><td className="td">{statusFor(row.totalFee, row.paidAmount)}</td><td className="td">{row.date ? new Date(row.date).toLocaleDateString("en-IN") : "—"}</td></tr>)}
+              <tbody>{reportRows.map((row, index) => <tr key={`${row.student._id}-${row.type}-${row.year || "once"}-${row.month || "once"}-${index}`} className="border-t border-gray-100"><td className="td">{row.student.rollNo || "—"}</td><td className="td">{row.student.user?.name || "—"}</td><td className="td">{row.student.class ? `${row.student.class.name} · ${row.student.class.section || "A"}` : "—"}</td><td className="td">{paymentTypeLabel(row.type)}{row.type === "misc" && row.title ? ` · ${row.title}` : ""}</td><td className="td">{row.month ? `${monthNames[row.month - 1]} ${row.year}` : "—"}</td><td className="td">{money(row.totalFee)}</td><td className="td">{money(row.paidAmount)}</td><td className="td">{money(row.dueAmount)}</td><td className="td">{statusFor(row.totalFee, row.paidAmount)}</td><td className="td">{formatDate(row.date)}</td></tr>)}
                 {!report.isLoading && !report.isError && !reportRows.length && <tr><td className="td text-center text-slate-500" colSpan="10">No fee report records found.</td></tr>}
               </tbody>
             </table>
@@ -559,7 +572,7 @@ function Receipt({ payment, student }) {
         <div><strong>Class:</strong> {student.class ? `${student.class.name} · Section ${student.class.section || "A"}` : "—"}</div>
         <div><strong>Student ID:</strong> {student.admissionNo}</div>
         <div><strong>Receipt:</strong> {payment.receiptNo}</div>
-        <div><strong>Date:</strong> {new Date(payment.paidAt).toLocaleDateString("en-IN")}</div>
+        <div><strong>Date:</strong> {formatDate(payment.paidAt)}</div>
         {payment.type === "monthly" && <div className="col-span-2"><strong>Month:</strong> {monthNames[payment.month - 1]} {payment.year}</div>}
       </div>
       {payment.type !== "monthly" && <div className="mb-4 space-y-1 text-sm">{payment.items.map((item) => <div key={item.name} className="flex justify-between"><span>{item.name}</span><span>{money(item.amount)}</span></div>)}</div>}
@@ -624,8 +637,8 @@ function MiscFeesPanel({ student, miscFees, summary, onCollect, onReceipt }) {
       title: fee.title,
       quantity: String(fee.quantity || 1),
       unitPrice: String(fee.unitPrice ?? fee.amount),
-      chargedOn: fee.chargedOn ? new Date(fee.chargedOn).toISOString().slice(0, 10) : todayInput(),
-      dueDate: fee.dueDate ? new Date(fee.dueDate).toISOString().slice(0, 10) : "",
+      chargedOn: fee.chargedOn ? toDateInput(fee.chargedOn) : todayInput(),
+      dueDate: toDateInput(fee.dueDate),
       remarks: fee.remarks || "",
       collectNow: "",
     });
@@ -650,8 +663,8 @@ function MiscFeesPanel({ student, miscFees, summary, onCollect, onReceipt }) {
           <Field label="Item / description"><input className="input w-full" maxLength={120} required value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} placeholder="e.g. Winter uniform set" /></Field>
           <Field label="Quantity"><input className="input w-full" type="number" min="1" max="1000" step="1" required value={form.quantity} onChange={(event) => setForm({ ...form, quantity: event.target.value })} /></Field>
           <Field label="Price per item"><div className="relative"><span className="absolute left-3 top-2.5 text-slate-400">₹</span><input className="input w-full pl-8" type="number" min="0.01" step="0.01" required value={form.unitPrice} onChange={(event) => setForm({ ...form, unitPrice: event.target.value })} /></div></Field>
-          <Field label="Date charged"><input className="input w-full" type="date" value={form.chargedOn} onChange={(event) => setForm({ ...form, chargedOn: event.target.value })} /></Field>
-          <Field label="Due date (optional)"><input className="input w-full" type="date" value={form.dueDate} onChange={(event) => setForm({ ...form, dueDate: event.target.value })} /></Field>
+          <Field label="Date charged"><DateInput className="input w-full" value={form.chargedOn} onChange={(chargedOn) => setForm({ ...form, chargedOn })} /></Field>
+          <Field label="Due date (optional)"><DateInput className="input w-full" value={form.dueDate} onChange={(dueDate) => setForm({ ...form, dueDate })} /></Field>
           <Field label="Remarks"><input className="input w-full" maxLength={500} value={form.remarks} onChange={(event) => setForm({ ...form, remarks: event.target.value })} placeholder="Optional" /></Field>
           {!editingId && <Field label="Collect now (optional)"><div className="relative"><span className="absolute left-3 top-2.5 text-slate-400">₹</span><input className="input w-full pl-8" type="number" min="0" max={amount || undefined} step="0.01" value={form.collectNow} onChange={(event) => setForm({ ...form, collectNow: event.target.value })} placeholder="0" /></div></Field>}
         </div>

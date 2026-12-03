@@ -7,19 +7,23 @@ import { useAuth } from "../context/AuthContext";
 import { useDebouncedSearch } from "../hooks/useDebouncedSearch";
 import TimeInput12 from "../components/TimeInput12";
 import { examHeading, formatTimeRange } from "../utils/examFormat";
+import DateInput from "../components/DateInput";
+import { formatDate, toDateInput } from "../utils/date";
 
-function downloadName(name, student) {
+function downloadName(name, student, wholeClass) {
   const examName = String(name || "exam").replace(/[^a-z\d_-]/gi, "_");
+  if (wholeClass) return `class-admit-cards-${examName}.pdf`;
   return student ? `admit-card-${student.admissionNo || student._id}-${examName}.pdf` : `admit-card-${examName}.pdf`;
 }
 
+// Admin without a student → the whole class in one PDF. Student → their own card.
 async function downloadAdmitCard(group, student, role) {
   const params = role === "admin" && student?._id ? `?studentId=${encodeURIComponent(student._id)}` : "";
   const response = await api.get(`/exams/${group._id}/admit-cards/pdf${params}`, { responseType: "blob" });
   const url = URL.createObjectURL(response.data);
   const link = document.createElement("a");
   link.href = url;
-  link.download = downloadName(group.title || group.name, student);
+  link.download = downloadName(group.title || group.name, student, role === "admin" && !student);
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -27,7 +31,7 @@ async function downloadAdmitCard(group, student, role) {
 }
 
 function displayDate(value) {
-  return value ? new Date(value).toLocaleDateString("en-IN") : "To be announced";
+  return formatDate(value, "To be announced");
 }
 
 
@@ -37,7 +41,7 @@ export default function AdmitCards() {
   const queryClient = useQueryClient();
   const [classId, setClassId] = useState("");
   const [groupId, setGroupId] = useState("");
-  const [studentId, setStudentId] = useState("");
+  const [downloading, setDownloading] = useState("");
   const [studentSearch, setStudentSearch] = useState("");
   const [studentPage, setStudentPage] = useState(1);
   const [scheduleDates, setScheduleDates] = useState({});
@@ -50,6 +54,11 @@ export default function AdmitCards() {
     queryKey: ["classes"],
     queryFn: () => api.get("/classes").then((response) => response.data),
     enabled: isAdmin,
+  });
+  const accessUpdate = useMutation({
+    mutationFn: ({ examId, ...body }) => api.put(`/exams/${examId}/admit-card-access`, body),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["admit-card-groups"] }),
+    onError: (error) => setDownloadError(error.response?.data?.error || "Could not update admit card access."),
   });
   const scheduleUpdate = useMutation({
     mutationFn: ({ examId, date, time, endTime }) => api.put(`/exams/${examId}/admit-card-schedule`, { date: date || null, time: time || null, endTime: endTime || null }),
@@ -79,12 +88,12 @@ export default function AdmitCards() {
   const studentGroups = !isAdmin ? groups.data || [] : [];
   const adminGroups = isAdmin ? groups.data || [] : [];
   const selectedGroup = (isAdmin ? adminGroups : studentGroups).find((group) => group._id === groupId);
-  const selectedStudent = students.data?.items?.find((student) => student._id === studentId);
+  const accessIds = new Set(selectedGroup?.accessStudentIds || []);
 
   useEffect(() => {
     setScheduleDates(Object.fromEntries((selectedGroup?.subjects || []).map((subject) => [
       subject.examId,
-      subject.date ? new Date(subject.date).toISOString().slice(0, 10) : "",
+      toDateInput(subject.date),
     ])));
     setScheduleTimes(Object.fromEntries((selectedGroup?.subjects || []).map((subject) => [
       subject.examId,
@@ -118,11 +127,24 @@ export default function AdmitCards() {
 
   async function issueCard(group, student) {
     setDownloadError("");
+    setDownloading(student?._id || "class");
     try {
       await downloadAdmitCard(group, student, user?.role);
     } catch (error) {
-      setDownloadError(error.response?.data?.error || "Could not generate the admit card.");
+      let message = error.response?.data?.error;
+      // Errors on a blob request arrive as a Blob holding the JSON body.
+      if (!message && error.response?.data instanceof Blob) {
+        try { message = JSON.parse(await error.response.data.text()).error; } catch { /* keep the generic message */ }
+      }
+      setDownloadError(message || "Could not generate the admit card.");
+    } finally {
+      setDownloading("");
     }
+  }
+
+  function setAccess(body) {
+    setDownloadError("");
+    accessUpdate.mutate({ examId: selectedGroup._id, ...body });
   }
 
   return (
@@ -130,7 +152,7 @@ export default function AdmitCards() {
       <PageHeader
         title="Admit Cards"
         subtitle={isAdmin
-          ? "Update exam dates and issue or reissue a student's complete admit card."
+          ? "Update exam dates, print the whole class's admit cards at once, and give each student access as their card is handed over."
           : "View your scheduled subjects and download the complete admit card."}
       />
 
@@ -143,7 +165,6 @@ export default function AdmitCards() {
               <select className="input w-full" value={classId} onChange={(event) => {
                 setClassId(event.target.value);
                 setGroupId("");
-                setStudentId("");
                 setStudentSearch("");
                 setStudentPage(1);
               }}>
@@ -154,7 +175,6 @@ export default function AdmitCards() {
             <Field label="Exam group">
               <select className="input w-full" value={groupId} onChange={(event) => {
                 setGroupId(event.target.value);
-                setStudentId("");
                 setStudentSearch("");
                 setStudentPage(1);
               }} disabled={!classId || groups.isLoading}>
@@ -162,14 +182,8 @@ export default function AdmitCards() {
                 {adminGroups.map((group) => <option key={group._id} value={group._id}>{examHeading(group)}</option>)}
               </select>
             </Field>
-            <Field label="Student">
-              <select className="input w-full" value={studentId} onChange={(event) => setStudentId(event.target.value)} disabled={!groupId || students.isLoading}>
-                <option value="">Select student</option>
-                {students.data?.items?.map((student) => <option key={student._id} value={student._id}>{student.user?.name} · {student.admissionNo}</option>)}
-              </select>
-            </Field>
             {groupId && <Field label="Find student">
-              <input className="input w-full" value={studentSearch} onChange={(event) => setStudentSearch(event.target.value)} placeholder="Type at least 2 letters" />
+              <input className="input w-full" value={studentSearch} onChange={(event) => setStudentSearch(event.target.value)} placeholder="Name, registration no. or roll" />
             </Field>}
           </section>
 
@@ -185,9 +199,7 @@ export default function AdmitCards() {
                 <h2 className="text-lg font-semibold">{examHeading(selectedGroup)}</h2>
                 <p className="text-sm text-slate-500">{selectedGroup.class?.name} · Section {selectedGroup.class?.section || "A"} · {selectedGroup.subjects.length} subject{selectedGroup.subjects.length === 1 ? "" : "s"}</p>
               </div>
-              <button type="button" className="btn-primary justify-center" disabled={!selectedStudent} onClick={() => issueCard(selectedGroup, selectedStudent)}>
-                Issue / reissue selected student's card
-              </button>
+
             </div>
             <table className="w-full">
               <thead className="bg-gray-50"><tr><th className="th">Subject</th><th className="th">Subject code</th><th className="th">Exam date</th><th className="th">Shift</th><th className="th">Exam time</th><th className="th">Update schedule</th></tr></thead>
@@ -200,12 +212,11 @@ export default function AdmitCards() {
                   <td className="td whitespace-nowrap">{formatTimeRange(subject.time, subject.endTime)}</td>
                   <td className="td">
                     <div className="flex min-w-[24rem] flex-wrap items-end gap-2">
-                      <input
+                      <DateInput
                         aria-label={`Exam date for ${subject.name}`}
-                        className="input"
-                        type="date"
+                        wrapperClassName="relative block w-40"
                         value={scheduleDates[subject.examId] ?? ""}
-                        onChange={(event) => setScheduleDates((current) => ({ ...current, [subject.examId]: event.target.value }))}
+                        onChange={(date) => setScheduleDates((current) => ({ ...current, [subject.examId]: date }))}
                       />
                       <div>
                         <span className="mb-1 block text-xs text-slate-500">Start time</span>
@@ -227,7 +238,7 @@ export default function AdmitCards() {
                         type="button"
                         className="btn-ghost"
                         disabled={scheduleUpdate.isPending ||
-                          (scheduleDates[subject.examId] || "") === (subject.date ? new Date(subject.date).toISOString().slice(0, 10) : "") &&
+                          (scheduleDates[subject.examId] || "") === toDateInput(subject.date) &&
                           (scheduleTimes[subject.examId] || "") === (subject.time || "") &&
                           (scheduleEndTimes[subject.examId] || "") === (subject.endTime || "")}
                         onClick={() => saveSchedule(subject.examId)}
@@ -237,11 +248,46 @@ export default function AdmitCards() {
                 </tr>
               ))}</tbody>
             </table>
-            <Pagination page={studentPage} total={students.data?.total || 0} limit={25} onChange={(nextPage) => {
-              setStudentPage(nextPage);
-              setStudentId("");
-            }} />
-            <p className="px-4 pb-4 text-xs text-slate-500">Cards are generated with the latest saved student details and exam schedule. Update and save each subject's date, start time, and end time together. Shifts are numbered in exam order (First Shift, Second Shift, …).</p>
+            <p className="p-4 text-xs text-slate-500">Cards are generated with the latest saved student details and exam schedule. Update and save each subject's date, start time, and end time together. Shifts are numbered in exam order (First Shift, Second Shift, …).</p>
+          </section>}
+
+          {selectedGroup && <section className="card p-0 overflow-x-auto">
+            <div className="flex flex-wrap items-start justify-between gap-3 p-4">
+              <div>
+                <h2 className="text-lg font-semibold">Print & distribute</h2>
+                <p className="text-sm text-slate-500">Print every card in one go, then tick each student as their card is handed over. Only ticked students can download their card from their own login.</p>
+                <p className="mt-1 text-sm font-medium text-slate-700">{accessIds.size} of {students.data?.total ?? "—"} students have access</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="btn-primary justify-center" disabled={Boolean(downloading)} onClick={() => issueCard(selectedGroup, null)}>
+                  {downloading === "class" ? "Preparing PDF…" : "Download whole class admit cards"}
+                </button>
+                <button type="button" className="btn-ghost" disabled={accessUpdate.isPending} onClick={() => confirm("Give every student in this class access to download their admit card?") && setAccess({ all: true, granted: true })}>Give access to all</button>
+                <button type="button" className="btn-ghost text-red-600" disabled={accessUpdate.isPending || !accessIds.size} onClick={() => confirm("Take back admit card access from every student in this class?") && setAccess({ all: true, granted: false })}>Remove access from all</button>
+              </div>
+            </div>
+            <table className="w-full">
+              <thead className="bg-gray-50"><tr><th className="th">Roll No.</th><th className="th">Student</th><th className="th">Registration No.</th><th className="th">Card given / access</th><th className="th">Admit card</th></tr></thead>
+              <tbody>
+                {students.data?.items?.map((student) => {
+                  const hasAccess = accessIds.has(student._id);
+                  return <tr key={student._id} className="border-t border-gray-100">
+                    <td className="td">{student.rollNo || "—"}</td>
+                    <td className="td">{student.user?.name || "—"}</td>
+                    <td className="td font-mono text-xs">{student.admissionNo}</td>
+                    <td className="td">
+                      <label className="inline-flex cursor-pointer items-center gap-2">
+                        <input type="checkbox" className="h-4 w-4 accent-green-700" checked={hasAccess} disabled={accessUpdate.isPending} onChange={(event) => setAccess({ students: [student._id], granted: event.target.checked })} />
+                        <span className={`rounded px-2 py-0.5 text-xs ${hasAccess ? "bg-green-100 text-green-700" : "bg-slate-100 text-slate-600"}`}>{hasAccess ? "Given · can download" : "Not given"}</span>
+                      </label>
+                    </td>
+                    <td className="td"><button type="button" className="text-brand-700 hover:underline disabled:opacity-50" disabled={Boolean(downloading)} onClick={() => issueCard(selectedGroup, student)}>{downloading === student._id ? "Preparing…" : "Download / reissue"}</button></td>
+                  </tr>;
+                })}
+                {students.isLoading && <tr><td className="td text-center text-slate-500" colSpan="5">Loading students…</td></tr>}
+              </tbody>
+            </table>
+            <Pagination page={studentPage} total={students.data?.total || 0} limit={25} onChange={setStudentPage} />
           </section>}
 
           {!classId && <div className="card text-sm text-slate-500">Select a class to manage and issue its admit cards.</div>}
@@ -258,7 +304,9 @@ export default function AdmitCards() {
                   <h2 className="text-lg font-semibold">{examHeading(group)}</h2>
                   <p className="text-sm text-slate-500">{group.class?.name} · Section {group.class?.section || "A"}</p>
                 </div>
-                <button type="button" className="btn-primary justify-center" onClick={() => issueCard(group, null)}>Download whole admit card</button>
+                {group.accessGranted
+                  ? <button type="button" className="btn-primary justify-center" disabled={Boolean(downloading)} onClick={() => issueCard(group, null)}>{downloading ? "Preparing PDF…" : "Download whole admit card"}</button>
+                  : <p className="max-w-xs rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">Your admit card has not been issued yet. You can download it once the school hands it over to you.</p>}
               </div>
               <table className="w-full">
                 <thead className="bg-gray-50"><tr><th className="th">Subject</th><th className="th">Subject code</th><th className="th">Exam date</th><th className="th">Shift</th><th className="th">Exam time</th></tr></thead>

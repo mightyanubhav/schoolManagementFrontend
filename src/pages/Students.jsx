@@ -6,11 +6,15 @@ import Pagination from "../components/Pagination";
 import PasswordInput from "../components/PasswordInput";
 import { useAuth } from "../context/AuthContext";
 import { useDebouncedSearch } from "../hooks/useDebouncedSearch";
+import DateInput from "../components/DateInput";
+import { toDateInput } from "../utils/date";
 
 const blank = {
   name: "",
   fatherName: "",
   motherName: "",
+  fatherPhone: "",
+  motherPhone: "",
   gender: "male",
   caste: "",
   dob: "",
@@ -20,7 +24,7 @@ const blank = {
   rollNo: "",
   admissionNo: "",
   temporaryPassword: "",
-  admissionDate: new Date().toISOString().slice(0, 10),
+  admissionDate: toDateInput(new Date()),
 };
 
 export default function Students() {
@@ -87,6 +91,8 @@ export default function Students() {
       name: student.user?.name || "",
       fatherName: student.fatherName || "",
       motherName: student.motherName || "",
+      fatherPhone: student.fatherPhone || "",
+      motherPhone: student.motherPhone || "",
       gender: student.gender || "male",
       caste: student.caste || "",
       dob: student.dob?.slice(0, 10) || "",
@@ -177,7 +183,7 @@ export default function Students() {
                 <td className="td">{student.profileImageUrl ? <img src={student.profileImageUrl} alt="" className="h-10 w-10 rounded-full object-cover" /> : <div className="grid h-10 w-10 place-items-center rounded-full bg-brand-50 text-xs font-bold text-brand-700">{student.user?.name?.slice(0, 1) || "S"}</div>}</td>
                 <td className="td font-mono text-xs">{student.admissionNo}</td>
                 <td className="td">{student.user?.name}</td>
-                <td className="td"><div>{student.fatherName || "—"}</div><div className="text-xs text-slate-500">{student.motherName || "—"}</div></td>
+                <td className="td"><div>{student.fatherName || "—"}{student.fatherPhone && <span className="ml-1 text-xs text-slate-500">· {student.fatherPhone}</span>}</div><div className="text-xs text-slate-500">{student.motherName || "—"}{student.motherPhone && ` · ${student.motherPhone}`}</div></td>
                 <td className="td">{student.class?.name}</td>
                 <td className="td">{student.class?.section || "—"}</td>
                 <td className="td">{student.rollNo || "—"}</td>
@@ -204,10 +210,12 @@ export default function Students() {
             <Field label="Student ID"><input className="input" value={form.admissionNo} onChange={(e) => setForm({ ...form, admissionNo: e.target.value })} required /></Field>
             <Field label="Father's name"><input className="input" value={form.fatherName} onChange={(e) => setForm({ ...form, fatherName: e.target.value })} /></Field>
             <Field label="Mother's name"><input className="input" value={form.motherName} onChange={(e) => setForm({ ...form, motherName: e.target.value })} /></Field>
+            <Field label="Father's mobile number"><input className="input" type="tel" inputMode="numeric" maxLength="10" pattern="[0-9]{10}" title="Enter a 10-digit mobile number" placeholder="10-digit mobile number" value={form.fatherPhone} onChange={(e) => setForm({ ...form, fatherPhone: e.target.value.replace(/\D/g, "").slice(0, 10) })} /></Field>
+            <Field label="Mother's mobile number"><input className="input" type="tel" inputMode="numeric" maxLength="10" pattern="[0-9]{10}" title="Enter a 10-digit mobile number" placeholder="10-digit mobile number" value={form.motherPhone} onChange={(e) => setForm({ ...form, motherPhone: e.target.value.replace(/\D/g, "").slice(0, 10) })} /></Field>
             <Field label="Gender"><select className="input" value={form.gender} onChange={(e) => setForm({ ...form, gender: e.target.value })}><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option></select></Field>
             <Field label="Caste"><input className="input" value={form.caste} onChange={(e) => setForm({ ...form, caste: e.target.value })} /></Field>
-            <Field label="Date of birth"><input className="input" type="date" value={form.dob} onChange={(e) => setForm({ ...form, dob: e.target.value })} /></Field>
-            <Field label="Admission date"><input className="input" type="date" value={form.admissionDate} onChange={(e) => setForm({ ...form, admissionDate: e.target.value })} /></Field>
+            <Field label="Date of birth"><DateInput value={form.dob} onChange={(dob) => setForm({ ...form, dob })} /></Field>
+            <Field label="Admission date"><DateInput value={form.admissionDate} onChange={(admissionDate) => setForm({ ...form, admissionDate })} /></Field>
             <Field label="Aadhaar number"><input className="input" inputMode="numeric" maxLength="12" pattern="[0-9]{12}" value={form.aadhaarNumber} onChange={(e) => setForm({ ...form, aadhaarNumber: e.target.value.replace(/\D/g, "") })} /></Field>
             <Field label="Roll number"><input className="input" value={form.rollNo} onChange={(e) => setForm({ ...form, rollNo: e.target.value })} /></Field>
             <Field label="Class"><select className="input" value={form.class} onChange={(e) => setForm({ ...form, class: e.target.value })} required><option value="">Select class</option>{classes.data?.map((schoolClass) => <option key={schoolClass._id} value={schoolClass._id}>{schoolClass.name} · Section {schoolClass.section || "A"}</option>)}</select></Field>

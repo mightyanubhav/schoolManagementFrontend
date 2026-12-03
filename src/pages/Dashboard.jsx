@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { PageHeader } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
+import { formatDate } from "../utils/date";
 
 function Stat({ label, value, hint, to }) {
   const content = (
@@ -102,7 +103,7 @@ export default function Dashboard() {
       {isAdmin && timetableReviews.data?.length > 0 && <section role="status" className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 sm:mt-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div><h2 className="font-semibold text-amber-950">Timetable review reminder</h2><p className="mt-1 text-sm text-amber-800">Update these subject schedules as part of the six-month review cycle:</p>
-            <ul className="mt-2 list-inside list-disc text-sm text-amber-900">{timetableReviews.data.map((item) => <li key={item.schoolClass._id}>{item.schoolClass.name} · Section {item.schoolClass.section || "A"}{item.missingSchedule ? " — timetable not set" : item.reviewDueDate ? ` — due ${new Date(item.reviewDueDate).toLocaleDateString("en-IN")}` : " — review date needed"}</li>)}</ul>
+            <ul className="mt-2 list-inside list-disc text-sm text-amber-900">{timetableReviews.data.map((item) => <li key={item.schoolClass._id}>{item.schoolClass.name} · Section {item.schoolClass.section || "A"}{item.missingSchedule ? " — timetable not set" : item.reviewDueDate ? ` — due ${formatDate(item.reviewDueDate)}` : " — review date needed"}</li>)}</ul>
           </div>
           <Link className="btn-primary shrink-0 justify-center" to="/timetable">Review timetables</Link>
         </div>

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { Field, PageHeader } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
+import DateInput from "../components/DateInput";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"];
 
@@ -110,7 +111,7 @@ function AdminTimetable() {
           </div>
         </section>
         <section className="card grid gap-4 sm:grid-cols-[minmax(14rem,1fr)_2fr] sm:items-end">
-          <Field label="Next timetable review date"><input className="input w-full" type="date" min={todayInput()} value={reviewDueDate} onChange={(event) => setReviewDueDate(event.target.value)} required /></Field>
+          <Field label="Next timetable review date"><DateInput className="input w-full" min={todayInput()} value={reviewDueDate} onChange={setReviewDueDate} required /></Field>
           <p className="text-sm text-slate-500">Default is six months from today. Admin reminders appear 30 days before this date and remain until the timetable is reviewed and saved.</p>
           <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
             <button className="btn-primary" disabled={save.isPending || !slots.every((slot) => slot.subject)}>{save.isPending ? "Saving…" : "Save timetable"}</button>

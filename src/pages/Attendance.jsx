@@ -5,6 +5,8 @@ import { PageHeader } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import AttendanceReport from "./AttendanceReport";
 import Pagination from "../components/Pagination";
+import DateInput from "../components/DateInput";
+import { formatDate } from "../utils/date";
 
 function localDateInput(date) {
   const year = date.getFullYear();
@@ -88,7 +90,7 @@ function MarkAttendance() {
         </div>}
         <div>
           <label className="label">Date</label>
-          <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
+          <DateInput wrapperClassName="relative block w-44" value={date} onChange={setDate} />
         </div>
         <div>
           <label className="label">Search</label>
@@ -221,8 +223,8 @@ function StudentAttendance() {
         subtitle={attendance.data ? `${attendance.data.student.class?.name || "Student"} · Section ${attendance.data.student.class?.section || "A"} · Roll ${attendance.data.student.rollNo || "—"}` : "View your attendance record"}
       />
       <div className="card mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div><label className="label">From</label><input className="input w-full" type="date" value={from} max={to || undefined} onChange={(event) => { setFrom(event.target.value); setPage(1); }} /></div>
-        <div><label className="label">To</label><input className="input w-full" type="date" value={to} min={from || undefined} onChange={(event) => { setTo(event.target.value); setPage(1); }} /></div>
+        <div><label className="label">From</label><DateInput className="input w-full" value={from} max={to || undefined} onChange={(value) => { setFrom(value); setPage(1); }} /></div>
+        <div><label className="label">To</label><DateInput className="input w-full" value={to} min={from || undefined} onChange={(value) => { setTo(value); setPage(1); }} /></div>
       </div>
       {attendance.isError && <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{attendance.error.response?.data?.error || "Could not load your attendance"}</div>}
       {attendance.isLoading && <div className="card text-sm text-slate-500">Loading attendance…</div>}
@@ -239,7 +241,7 @@ function StudentAttendance() {
       <div className="card p-0 overflow-x-auto">
         <table className="w-full">
           <thead className="bg-gray-50"><tr><th className="th">Date</th><th className="th">Class</th><th className="th">Status</th></tr></thead>
-          <tbody>{attendance.data?.records.map((record) => <tr key={record._id} className="border-t border-gray-100"><td className="td">{new Date(record.date).toLocaleDateString()}</td><td className="td">{attendance.data.student.class?.name || "—"} · {attendance.data.student.class?.section || "A"}</td><td className="td"><span className={`rounded px-2 py-0.5 text-xs capitalize ${statuses[record.status] || "bg-slate-100 text-slate-700"}`}>{record.status}</span></td></tr>)}
+          <tbody>{attendance.data?.records.map((record) => <tr key={record._id} className="border-t border-gray-100"><td className="td">{formatDate(record.date)}</td><td className="td">{attendance.data.student.class?.name || "—"} · {attendance.data.student.class?.section || "A"}</td><td className="td"><span className={`rounded px-2 py-0.5 text-xs capitalize ${statuses[record.status] || "bg-slate-100 text-slate-700"}`}>{record.status}</span></td></tr>)}
             {!attendance.data?.records.length && !attendance.isLoading && <tr><td className="td text-center text-slate-500" colSpan="3">No attendance records found for this period.</td></tr>}
           </tbody>
         </table>

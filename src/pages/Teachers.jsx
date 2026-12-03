@@ -4,6 +4,8 @@ import { api } from "../api/client";
 import { PageHeader, Modal, Field } from "../components/ui";
 import Pagination from "../components/Pagination";
 import PasswordInput from "../components/PasswordInput";
+import DateInput from "../components/DateInput";
+import { formatDate, toDateInput } from "../utils/date";
 
 const blank = {
   name: "",
@@ -12,7 +14,7 @@ const blank = {
   subjects: [],
   classes: [],
   gender: "male",
-  joinDate: new Date().toISOString().slice(0, 10),
+  joinDate: toDateInput(new Date()),
   qualification: "",
   temporaryPassword: "",
 };
@@ -63,7 +65,7 @@ export default function Teachers() {
 
   function startCreate() {
     setEditing(null);
-    setForm({ ...blank, joinDate: new Date().toISOString().slice(0, 10) });
+    setForm({ ...blank, joinDate: toDateInput(new Date()) });
     setProfileImage(null);
     setDocuments([]);
     create.reset();
@@ -170,7 +172,7 @@ export default function Teachers() {
                 <td className="td">{teacher.subjects?.map((subject) => subject.name).join(", ") || "—"}</td>
                 <td className="td">{teacher.classes?.map((schoolClass) => `${schoolClass.name} · Section ${schoolClass.section || "A"}`).join(", ") || "—"}</td>
                 <td className="td capitalize">{teacher.gender || "—"}</td>
-                <td className="td">{teacher.joinDate ? new Date(teacher.joinDate).toLocaleDateString() : "—"}</td>
+                <td className="td">{formatDate(teacher.joinDate)}</td>
                 <td className="td">
                   <div className="flex flex-col items-start gap-1">
                     {teacher.documents?.map((document) => <button key={document._id} type="button" className="text-left text-brand-700 hover:underline" onClick={() => downloadDocument(teacher._id, document._id)}>{document.name}</button>)}
@@ -194,7 +196,7 @@ export default function Teachers() {
             <Field label="Mobile number"><input className="input" type="tel" inputMode="tel" pattern="[+]?[0-9]{7,15}" title="Enter 7 to 15 digits, optionally prefixed with +" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} autoComplete="tel" maxLength={16} required /></Field>
             <Field label={editing ? "Reset password (optional)" : "Temporary password"}><PasswordInput className="input" value={form.temporaryPassword} onChange={(event) => setForm({ ...form, temporaryPassword: event.target.value })} autoComplete="new-password" minLength={form.temporaryPassword ? 8 : undefined} required={!editing} /><span className="mt-1 block text-xs text-slate-500">{editing ? "If set, the teacher must change it at next login." : "Teacher will be asked to change it after first login."}</span></Field>
             <Field label="Gender"><select className="input" value={form.gender} onChange={(event) => setForm({ ...form, gender: event.target.value })} required><option value="male">Male</option><option value="female">Female</option></select></Field>
-            <Field label="Date of joining"><input className="input" type="date" value={form.joinDate} onChange={(event) => setForm({ ...form, joinDate: event.target.value })} required /></Field>
+            <Field label="Date of joining"><DateInput value={form.joinDate} onChange={(joinDate) => setForm({ ...form, joinDate })} required /></Field>
             <Field label="Qualification"><input className="input" value={form.qualification} onChange={(event) => setForm({ ...form, qualification: event.target.value })} placeholder="e.g. M.Ed" /></Field>
             {editing?.profileImageUrl && <div className="flex items-center gap-3"><img src={editing.profileImageUrl} alt="Current teacher profile" className="h-12 w-12 rounded-full object-cover" /><span className="text-sm text-slate-500">Current profile photo</span></div>}
             <Field label="Profile image"><input className="input file:mr-3 file:rounded-lg file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-brand-700" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => setProfileImage(event.target.files?.[0] || null)} /><span className="mt-1 block text-xs text-slate-500">PNG, JPG, or WebP; up to 5 MB.</span></Field>

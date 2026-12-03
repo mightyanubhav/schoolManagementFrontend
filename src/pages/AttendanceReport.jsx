@@ -5,6 +5,8 @@ import { Field } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import Pagination from "../components/Pagination";
 import { useDebouncedSearch } from "../hooks/useDebouncedSearch";
+import DateInput from "../components/DateInput";
+import { formatDate } from "../utils/date";
 
 const statuses = [
   ["present", "Present", "text-green-700"],
@@ -23,7 +25,7 @@ function dateInput(date) {
 function downloadCsv(records, type) {
   const header = ["Date", type === "teachers" ? "Teacher" : "Student", type === "teachers" ? "Employee ID" : "Roll / Student ID", "Class", "Status"];
   const rows = records.map((record) => [
-    new Date(record.date).toLocaleDateString("en-IN"),
+    formatDate(record.date),
     record.name,
     record.identifier,
     record.className,
@@ -99,8 +101,8 @@ export default function AttendanceReport() {
       )}
 
       <div className="card grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <Field label="From"><input className="input w-full" type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} /></Field>
-        <Field label="To"><input className="input w-full" type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} /></Field>
+        <Field label="From"><DateInput className="input w-full" value={from} max={to || undefined} onChange={setFrom} /></Field>
+        <Field label="To"><DateInput className="input w-full" value={to} min={from || undefined} onChange={setTo} /></Field>
         {type === "students" && <Field label="Class"><select className="input w-full" value={classId} onChange={(event) => setClassId(event.target.value)}><option value="">All classes</option>{classes.data?.map((schoolClass) => <option key={schoolClass._id} value={schoolClass._id}>{schoolClass.name} · Section {schoolClass.section || "A"}</option>)}</select></Field>}
         <Field label="Status"><select className="input w-full" value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option>{statuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
         <Field label="Search"><input className="input w-full" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={type === "students" ? "Name, roll, ID, or class" : "Name or employee ID"} /></Field>
@@ -133,7 +135,7 @@ export default function AttendanceReport() {
         <div className="border-b border-slate-100 p-4"><h2 className="font-semibold">Daily attendance records</h2></div>
         <table className="w-full">
           <thead className="bg-gray-50"><tr><th className="th">Date</th><th className="th">Name</th><th className="th">ID / Roll</th>{type === "students" && <th className="th">Class</th>}<th className="th">Status</th></tr></thead>
-          <tbody>{report.data?.records?.map((record) => <tr key={record._id} className="border-t border-gray-100"><td className="td">{new Date(record.date).toLocaleDateString()}</td><td className="td">{record.name}</td><td className="td">{record.identifier || "—"}</td>{type === "students" && <td className="td">{record.className}</td>}<td className="td capitalize">{record.status}</td></tr>)}
+          <tbody>{report.data?.records?.map((record) => <tr key={record._id} className="border-t border-gray-100"><td className="td">{formatDate(record.date)}</td><td className="td">{record.name}</td><td className="td">{record.identifier || "—"}</td>{type === "students" && <td className="td">{record.className}</td>}<td className="td capitalize">{record.status}</td></tr>)}
             {!report.data?.records?.length && !report.isLoading && <tr><td className="td text-center text-slate-500" colSpan={type === "students" ? 5 : 4}>No attendance records match these filters.</td></tr>}
           </tbody>
         </table>

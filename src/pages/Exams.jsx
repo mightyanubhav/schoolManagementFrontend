@@ -7,6 +7,8 @@ import { useAuth } from "../context/AuthContext";
 import { useDebouncedSearch } from "../hooks/useDebouncedSearch";
 import TimeInput12 from "../components/TimeInput12";
 import { examHeading } from "../utils/examFormat";
+import DateInput from "../components/DateInput";
+import { formatDate } from "../utils/date";
 
 function createBlankExam() {
   const date = new Date();
@@ -262,7 +264,7 @@ export default function Exams() {
       </div>
 
       {tab !== "marks" && <div className={`card mb-4 grid grid-cols-1 gap-3 ${user?.role === "student" ? "" : "sm:grid-cols-2"}`}>
-        <Field label="Search"><input className="input w-full" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tab === "results" && canManageExams ? "Student name, admission number, or roll" : tab === "results" ? "Student, exam, subject, or class" : "Exam, term, subject, or class"} /></Field>
+        <Field label="Search"><input className="input w-full" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tab === "results" && canManageExams ? "Student name, registration number, or roll" : tab === "results" ? "Student, exam, subject, or class" : "Exam, term, subject, or class"} /></Field>
         {user?.role !== "student" && <Field label="Class"><select className="input" value={classFilter} onChange={(event) => { setClassFilter(event.target.value); setPage(1); setSelectedGroupId(""); }}><option value="">All classes</option>{classes.data?.map((schoolClass) => <option key={schoolClass._id} value={schoolClass._id}>{schoolClass.name} · Section {schoolClass.section || "A"}</option>)}</select></Field>}
       </div>}
 
@@ -284,7 +286,7 @@ export default function Exams() {
             <table className="w-full">
               <thead className="bg-gray-50"><tr><th className="th">Exam</th><th className="th">Term</th><th className="th">Class</th><th className="th">Subjects</th><th className="th">Date</th><th className="th">Student marks</th><th className="th">Status</th><th className="th">Actions</th></tr></thead>
               <tbody>{visibleGroups.map((group) => <tr key={group._id} className={`border-t border-gray-100 ${selectedGroupId === group._id ? "bg-brand-50/50" : ""}`}>
-                <td className="td font-medium">{group.title || group.name}</td><td className="td">{group.term || "—"}</td><td className="td">{group.class?.name} · {group.class?.section || "A"}</td><td className="td">{group.subjects.map((subject) => subject.name).join(", ")}</td><td className="td">{group.date ? new Date(group.date).toLocaleDateString() : "—"}</td><td className="td">{group.completeStudents || 0} / {group.studentCount || 0} complete</td>
+                <td className="td font-medium">{group.title || group.name}</td><td className="td">{group.term || "—"}</td><td className="td">{group.class?.name} · {group.class?.section || "A"}</td><td className="td">{group.subjects.map((subject) => subject.name).join(", ")}</td><td className="td">{formatDate(group.date)}</td><td className="td">{group.completeStudents || 0} / {group.studentCount || 0} complete</td>
                 <td className="td"><span className={`rounded px-2 py-0.5 text-xs ${group.status === "published" ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>{group.status}</span></td>
                 <td className="td whitespace-nowrap">
                   <button type="button" className="mr-3 text-brand-700 hover:underline" onClick={() => { setSelectedGroupId(group._id); setTab("marks"); setMarkSearch(""); setMarkFilter("all"); }}>Students</button>
@@ -325,7 +327,7 @@ export default function Exams() {
             </div>
             <div className="mb-4 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-brand-600 transition-all" style={{ width: `${markStudents.length ? completeMarkCount / markStudents.length * 100 : 0}%` }} /></div>
             <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(14rem,1fr)_12rem]">
-              <Field label="Find student"><input className="input w-full" value={markSearch} onChange={(event) => setMarkSearch(event.target.value)} placeholder="Name, admission number, or roll" /></Field>
+              <Field label="Find student"><input className="input w-full" value={markSearch} onChange={(event) => setMarkSearch(event.target.value)} placeholder="Name, registration number, or roll" /></Field>
               <Field label="Show"><select className="input w-full" value={markFilter} onChange={(event) => setMarkFilter(event.target.value)}><option value="all">All students</option><option value="pending">Pending marks</option><option value="complete">All subjects marked</option></select></Field>
             </div>
             <div className="overflow-x-auto">
@@ -391,7 +393,7 @@ export default function Exams() {
             {consolidatedResults.data?.map((group) => (
               <section key={group._id} className="card p-0 overflow-x-auto">
                 <div className="flex flex-wrap items-start justify-between gap-3 p-4">
-                  <div><h2 className="text-lg font-semibold">{examHeading(group)}</h2><p className="text-sm text-slate-500">{group.class?.name} · Section {group.class?.section || "A"}{group.date ? ` · ${new Date(group.date).toLocaleDateString()}` : ""}</p></div>
+                  <div><h2 className="text-lg font-semibold">{examHeading(group)}</h2><p className="text-sm text-slate-500">{group.class?.name} · Section {group.class?.section || "A"}{group.date ? ` · ${formatDate(group.date)}` : ""}</p></div>
                   <button type="button" className="btn-primary justify-center" onClick={() => downloadReportCard(group)}>Download report card</button>
                 </div>
                 <table className="w-full">
@@ -432,7 +434,7 @@ export default function Exams() {
               const alreadySelected = new Set(form.subjects.filter((_, rowIndex) => rowIndex !== index).map((item) => item.subject));
               return <div key={index} className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 p-3 sm:grid-cols-2">
                 <Field label="Subject"><select className="input" value={subjectRow.subject} onChange={(event) => setForm({ ...form, subjects: form.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, subject: event.target.value } : item) })} required disabled={!form.class}><option value="">Select subject</option>{availableSubjects.filter((subject) => !alreadySelected.has(subject._id)).map((subject) => <option key={subject._id} value={subject._id}>{subject.name}{subject.code ? ` (${subject.code})` : ""}</option>)}</select></Field>
-                <Field label="Exam date"><input className="input" type="date" value={subjectRow.date} onChange={(event) => setForm({ ...form, subjects: form.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, date: event.target.value } : item) })} /></Field>
+                <Field label="Exam date"><DateInput value={subjectRow.date} onChange={(date) => setForm((current) => ({ ...current, subjects: current.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, date } : item) }))} /></Field>
                 <Field label="Start time"><TimeInput12 label="Start time" value={subjectRow.time} onChange={(time) => setForm((current) => ({ ...current, subjects: current.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, time } : item) }))} /></Field>
                 <Field label="End time"><TimeInput12 label="End time" value={subjectRow.endTime} onChange={(endTime) => setForm((current) => ({ ...current, subjects: current.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, endTime } : item) }))} /></Field>
                 <Field label="Full marks"><input className="input" type="number" min="0.01" max="10000" step="0.01" value={subjectRow.maxMarks} onChange={(event) => { const maxMarks = event.target.value; setForm({ ...form, subjects: form.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, maxMarks, passMarks: Number(item.passMarks) > Number(maxMarks) ? String(Math.ceil(Number(maxMarks) * 0.33)) : item.passMarks } : item) }); }} required /></Field>
@@ -450,11 +452,11 @@ export default function Exams() {
         {studentGroupMarks.isLoading && <p className="text-sm text-slate-500">Loading student subjects…</p>}
         {studentGroupMarks.isError && <p role="alert" className="text-sm text-red-600">{studentGroupMarks.error.response?.data?.error || "Could not load student marks"}</p>}
         {studentGroupMarks.data && <form onSubmit={submitStudentMarks} className="space-y-3">
-          <p className="text-sm text-slate-500">Admission no. {studentGroupMarks.data.student.admissionNo} · Roll {studentGroupMarks.data.student.rollNo || "—"}</p>
+          <p className="text-sm text-slate-500">Registration no. {studentGroupMarks.data.student.admissionNo} · Roll {studentGroupMarks.data.student.rollNo || "—"}</p>
           {studentGroupMarks.data.subjects.map((subject, index) => {
             const entry = studentEntries[index] || subject;
             return <div key={subject.examId} className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 p-3 sm:grid-cols-[minmax(0,1fr)_8rem_9rem] sm:items-end">
-              <div><p className="font-medium">{subject.name}</p><p className="text-xs text-slate-500">Full marks {subject.maxMarks} · Pass {subject.passMarks}{subject.date ? ` · ${new Date(subject.date).toLocaleDateString()}` : ""}</p></div>
+              <div><p className="font-medium">{subject.name}</p><p className="text-xs text-slate-500">Full marks {subject.maxMarks} · Pass {subject.passMarks}{subject.date ? ` · ${formatDate(subject.date)}` : ""}</p></div>
               <Field label="Attendance"><select className="input" disabled={studentGroupMarks.data.status === "published"} value={entry.attendance} onChange={(event) => setStudentEntries((current) => current.map((item, rowIndex) => rowIndex === index ? { ...item, attendance: event.target.value, marks: event.target.value === "absent" ? "0" : item.attendance === "absent" ? "" : item.marks } : item))}><option value="present">Present</option><option value="absent">Absent</option></select></Field>
               <Field label={`Marks / ${subject.maxMarks}`}><input className="input" type="number" min="0" max={subject.maxMarks} step="0.01" required={entry.attendance !== "absent"} disabled={studentGroupMarks.data.status === "published" || entry.attendance === "absent"} value={entry.marks} onChange={(event) => setStudentEntries((current) => current.map((item, rowIndex) => rowIndex === index ? { ...item, marks: event.target.value } : item))} placeholder="Enter marks" /></Field>
             </div>;
@@ -473,7 +475,7 @@ function ResultTable({ exam, records }) {
     <div className="card p-0 overflow-x-auto">
       {exam && <div className="p-4"><h2 className="font-semibold">{exam.name} · {exam.subject?.name}</h2><p className="text-sm text-slate-500">{exam.class?.name} · Section {exam.class?.section || "A"} · {exam.term || "No term"}</p></div>}
       <table className="w-full">
-        <thead className="bg-gray-50"><tr><th className="th">Student</th><th className="th">Roll No.</th><th className="th">Student ID</th>{!exam && <><th className="th">Exam</th><th className="th">Subject</th><th className="th">Class</th><th className="th">Term</th></>}<th className="th">Marks</th><th className="th">Percentage</th></tr></thead>
+        <thead className="bg-gray-50"><tr><th className="th">Student</th><th className="th">Roll No.</th><th className="th">Registration No.</th>{!exam && <><th className="th">Exam</th><th className="th">Subject</th><th className="th">Class</th><th className="th">Term</th></>}<th className="th">Marks</th><th className="th">Percentage</th></tr></thead>
         <tbody>{records.map((record, index) => {
           const currentExam = record.exam || exam;
           const entry = record.entry;
