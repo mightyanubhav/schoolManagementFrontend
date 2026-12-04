@@ -129,12 +129,11 @@ function StudentFees() {
   });
   const data = fees.data;
   const monthlyRecords = data?.monthlyDues?.filter((item) => item.state !== "upcoming") || [];
+  // Server totals cover fees up to the current month only (no upcoming months).
   const totalFees = data?.totals?.total || 0;
   const totalPaid = data?.totals?.paid || 0;
-  // Owed today: one-time and misc balances plus months that have already started.
-  const dueNow = (data?.structure?.oneTimeDue || 0)
-    + monthlyRecords.reduce((sum, item) => sum + item.dueAmount, 0)
-    + (data?.miscSummary?.due || 0);
+  const dueNow = data?.totals?.due || 0;
+  const currentMonthLabel = `${monthNames[currentDate.getMonth()]} ${currentDate.getFullYear()}`;
 
   return (
     <div>
@@ -145,11 +144,10 @@ function StudentFees() {
       {fees.isLoading && <div className="card text-sm text-slate-500">Loading fee information…</div>}
       {fees.isError && <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{fees.error.response?.data?.error || "Could not load your fee information"}</div>}
       {data && <>
-        <section className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Fee totals">
-          <div className="card"><span className="block text-sm text-slate-500">Total fees · {data.academicYear}–{data.academicYear + 1}</span><strong className="mt-1 block text-xl">{money(totalFees)}</strong><span className="mt-1 block text-xs text-slate-500">One-time + monthly + miscellaneous</span></div>
+        <section className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="Fee totals">
+          <div className="card"><span className="block text-sm text-slate-500">Fees till {currentMonthLabel}</span><strong className="mt-1 block text-xl">{money(totalFees)}</strong><span className="mt-1 block text-xs text-slate-500">One-time + monthly + miscellaneous</span></div>
           <div className="card"><span className="block text-sm text-slate-500">Total paid</span><strong className="mt-1 block text-xl text-green-700">{money(totalPaid)}</strong></div>
-          <div className="card"><span className="block text-sm text-amber-700">Due now</span><strong className="mt-1 block text-xl text-amber-900">{money(dueNow)}</strong><span className="mt-1 block text-xs text-slate-500">Up to the current month</span></div>
-          <div className="card"><span className="block text-sm text-slate-500">Balance for the session</span><strong className="mt-1 block text-xl">{money(Math.max(0, totalFees - totalPaid))}</strong><span className="mt-1 block text-xs text-slate-500">Includes upcoming months</span></div>
+          <div className="card"><span className="block text-sm text-amber-700">Due till {currentMonthLabel}</span><strong className="mt-1 block text-xl text-amber-900">{money(dueNow)}</strong><span className="mt-1 block text-xs text-slate-500">Upcoming months are not included</span></div>
         </section>
         <div className="mb-4 flex flex-wrap gap-2 border-b border-slate-200 pb-3" role="tablist" aria-label="Fee sections">
           {[["one-time", "One-time fee"], ["monthly", "Monthly fee"], ["misc", "Miscellaneous"], ["history", "Payment history"]].map(([value, label]) => (
