@@ -4,6 +4,8 @@ import { api } from "../api/client";
 import { PageHeader, Modal, Field } from "../components/ui";
 import Pagination from "../components/Pagination";
 import { useDebouncedSearch } from "../hooks/useDebouncedSearch";
+import { useAuth } from "../context/AuthContext";
+import { formatDate } from "../utils/date";
 
 const now = new Date();
 const blank = {
@@ -23,6 +25,8 @@ function money(value) {
 }
 
 export default function Salary() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -51,7 +55,7 @@ export default function Salary() {
       };
     },
   });
-  const teachers = useQuery({ queryKey: ["salary-teachers"], queryFn: () => api.get("/teachers", { params: { limit: 100 } }).then(r => r.data) });
+  const teachers = useQuery({ queryKey: ["salary-teachers"], queryFn: () => api.get("/teachers", { params: { limit: 100 } }).then(r => r.data), enabled: isAdmin });
 
   const save = useMutation({
     mutationFn: (body) => editing ? api.put(`/salaries/${editing._id}`, body) : api.post("/salaries", body),
@@ -94,16 +98,16 @@ export default function Salary() {
   return (
     <div>
       <PageHeader
-        title="Salary"
-        subtitle={`Salary ${money(total)} · Paid ${money(paid)}`}
-        actions={<button className="btn-primary" onClick={() => { setEditing(null); setForm(blank); save.reset(); setOpen(true); }}>Add salary</button>}
+        title={isAdmin ? "Salary" : "My salary"}
+        subtitle={`Salary ${money(total)} · Paid ${money(paid)} · Due ${money(total - paid)}`}
+        actions={isAdmin && <button className="btn-primary" onClick={() => { setEditing(null); setForm(blank); save.reset(); setOpen(true); }}>Add salary</button>}
       />
 
       <div className="card mb-4 flex flex-col gap-3 sm:flex-row sm:items-end">
-        <div className="flex-1">
+        {isAdmin && <div className="flex-1">
           <label className="label">Search</label>
           <input className="input w-full" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Teacher name or employee ID" />
-        </div>
+        </div>}
         <div>
           <label className="label">Month</label>
           <select className="input" value={monthFilter} onChange={(e) => { setMonthFilter(e.target.value); setPage(1); }}>
@@ -121,23 +125,29 @@ export default function Salary() {
       <div className="card p-0 overflow-x-auto">
         <table className="w-full">
           <thead className="bg-gray-50"><tr>
-            <th className="th">Teacher</th><th className="th">Employee</th><th className="th">Month</th><th className="th">Amount</th><th className="th">Paid</th><th className="th">Status</th><th className="th">Actions</th>
+            {isAdmin && <><th className="th">Teacher</th><th className="th">Employee</th></>}<th className="th">Month</th><th className="th">Amount</th><th className="th">Paid</th><th className="th">Status</th>{isAdmin ? <th className="th">Actions</th> : <><th className="th">Paid on</th><th className="th">Remarks</th></>}
           </tr></thead>
           <tbody>
             {visible.map((salary) => (
               <tr key={salary._id} className="border-t border-gray-100">
-                <td className="td">{salary.teacher?.user?.name || "—"}</td>
-                <td className="td font-mono text-xs">{salary.teacher?.employeeId || "—"}</td>
+                {isAdmin && <>
+                  <td className="td">{salary.teacher?.user?.name || "—"}</td>
+                  <td className="td font-mono text-xs">{salary.teacher?.employeeId || "—"}</td>
+                </>}
                 <td className="td">{months[salary.month - 1]} {salary.year}</td>
                 <td className="td">{money(salary.amount)}</td>
                 <td className="td">{money(salary.paidAmount)}</td>
                 <td className="td">
                   <span className={`rounded px-2 py-0.5 text-xs ${salary.status === "paid" ? "bg-green-100 text-green-700" : salary.status === "partial" ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}`}>{salary.status}</span>
                 </td>
-                <td className="td">
+                {!isAdmin && <>
+                  <td className="td">{salary.paidDate ? formatDate(salary.paidDate) : "—"}</td>
+                  <td className="td">{salary.remarks || "—"}</td>
+                </>}
+                {isAdmin && <td className="td">
                   <button className="mr-3 text-brand-600 hover:underline" onClick={() => openEdit(salary)}>Edit</button>
                   <button className="text-red-600 hover:underline" onClick={() => confirm("Delete this salary record?") && del.mutate(salary._id)}>Delete</button>
-                </td>
+                </td>}
               </tr>
             ))}
             {!visible.length && <tr><td className="td text-center text-slate-500" colSpan="7">No salary records found</td></tr>}

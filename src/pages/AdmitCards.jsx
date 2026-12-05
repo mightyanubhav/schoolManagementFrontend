@@ -6,7 +6,7 @@ import Pagination from "../components/Pagination";
 import { useAuth } from "../context/AuthContext";
 import { useDebouncedSearch } from "../hooks/useDebouncedSearch";
 import TimeInput12 from "../components/TimeInput12";
-import { examHeading, formatTimeRange } from "../utils/examFormat";
+import { examHeading, formatTimeRange, shiftLabel, SHIFT_OPTIONS } from "../utils/examFormat";
 import DateInput from "../components/DateInput";
 import { formatDate, toDateInput } from "../utils/date";
 
@@ -46,6 +46,7 @@ export default function AdmitCards() {
   const [studentPage, setStudentPage] = useState(1);
   const [scheduleDates, setScheduleDates] = useState({});
   const [scheduleTimes, setScheduleTimes] = useState({});
+  const [scheduleShifts, setScheduleShifts] = useState({});
   const [scheduleEndTimes, setScheduleEndTimes] = useState({});
   const [downloadError, setDownloadError] = useState("");
   const debouncedStudentSearch = useDebouncedSearch(studentSearch, () => setStudentPage(1));
@@ -61,7 +62,7 @@ export default function AdmitCards() {
     onError: (error) => setDownloadError(error.response?.data?.error || "Could not update admit card access."),
   });
   const scheduleUpdate = useMutation({
-    mutationFn: ({ examId, date, time, endTime }) => api.put(`/exams/${examId}/admit-card-schedule`, { date: date || null, time: time || null, endTime: endTime || null }),
+    mutationFn: ({ examId, date, shift, time, endTime }) => api.put(`/exams/${examId}/admit-card-schedule`, { date: date || null, shift: shift ? Number(shift) : null, time: time || null, endTime: endTime || null }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["admit-card-groups"] }),
   });
   const groups = useQuery({
@@ -95,6 +96,10 @@ export default function AdmitCards() {
       subject.examId,
       toDateInput(subject.date),
     ])));
+    setScheduleShifts(Object.fromEntries((selectedGroup?.subjects || []).map((subject) => [
+      subject.examId,
+      subject.shift ? String(subject.shift) : "",
+    ])));
     setScheduleTimes(Object.fromEntries((selectedGroup?.subjects || []).map((subject) => [
       subject.examId,
       subject.time || "",
@@ -117,6 +122,7 @@ export default function AdmitCards() {
       await scheduleUpdate.mutateAsync({
         examId,
         date: scheduleDates[examId] || "",
+        shift: scheduleShifts[examId] || "",
         time,
         endTime,
       });
@@ -208,7 +214,7 @@ export default function AdmitCards() {
                   <td className="td">{subject.name}</td>
                   <td className="td">{subject.code || "—"}</td>
                   <td className="td">{displayDate(subject.date)}</td>
-                  <td className="td whitespace-nowrap">{subject.shift}</td>
+                  <td className="td whitespace-nowrap">{shiftLabel(subject.shift)}</td>
                   <td className="td whitespace-nowrap">{formatTimeRange(subject.time, subject.endTime)}</td>
                   <td className="td">
                     <div className="flex min-w-[24rem] flex-wrap items-end gap-2">
@@ -218,6 +224,18 @@ export default function AdmitCards() {
                         value={scheduleDates[subject.examId] ?? ""}
                         onChange={(date) => setScheduleDates((current) => ({ ...current, [subject.examId]: date }))}
                       />
+                      <div>
+                        <span className="mb-1 block text-xs text-slate-500">Shift</span>
+                        <select
+                          className="input"
+                          aria-label={`Shift for ${subject.name}`}
+                          value={scheduleShifts[subject.examId] ?? ""}
+                          onChange={(event) => setScheduleShifts((current) => ({ ...current, [subject.examId]: event.target.value }))}
+                        >
+                          <option value="">Not set</option>
+                          {SHIFT_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                        </select>
+                      </div>
                       <div>
                         <span className="mb-1 block text-xs text-slate-500">Start time</span>
                         <TimeInput12
@@ -239,6 +257,7 @@ export default function AdmitCards() {
                         className="btn-ghost"
                         disabled={scheduleUpdate.isPending ||
                           (scheduleDates[subject.examId] || "") === toDateInput(subject.date) &&
+                          (scheduleShifts[subject.examId] || "") === (subject.shift ? String(subject.shift) : "") &&
                           (scheduleTimes[subject.examId] || "") === (subject.time || "") &&
                           (scheduleEndTimes[subject.examId] || "") === (subject.endTime || "")}
                         onClick={() => saveSchedule(subject.examId)}
@@ -248,7 +267,7 @@ export default function AdmitCards() {
                 </tr>
               ))}</tbody>
             </table>
-            <p className="p-4 text-xs text-slate-500">Cards are generated with the latest saved student details and exam schedule. Update and save each subject's date, start time, and end time together. Shifts are numbered in exam order (First Shift, Second Shift, …).</p>
+            <p className="p-4 text-xs text-slate-500">Cards are generated with the latest saved student details and exam schedule. Update and save each subject's date, shift, start time, and end time together.</p>
           </section>}
 
           {selectedGroup && <section className="card p-0 overflow-x-auto">
@@ -315,7 +334,7 @@ export default function AdmitCards() {
                     <td className="td">{subject.name}</td>
                     <td className="td">{subject.code || "—"}</td>
                     <td className="td">{displayDate(subject.date)}</td>
-                    <td className="td whitespace-nowrap">{subject.shift}</td>
+                    <td className="td whitespace-nowrap">{shiftLabel(subject.shift)}</td>
                     <td className="td whitespace-nowrap">{formatTimeRange(subject.time, subject.endTime)}</td>
                   </tr>
                 ))}</tbody>

@@ -14,7 +14,7 @@ const navigation = [
   { to: "/exams", label: "Exams", roles: ["admin", "teacher", "student", "parent"] },
   { to: "/admit-cards", label: "Admit Cards", roles: ["admin", "student"] },
   { to: "/fees", label: "Fees", roles: ["admin", "student", "parent"] },
-  { to: "/salary", label: "Salary", roles: ["admin"] },
+  { to: "/salary", label: "Salary", roles: ["admin", "teacher"] },
   { to: "/announcements", label: "Announcements", roles: ["admin", "teacher", "student", "parent"] },
   { to: "/timetable", label: "Timetable", roles: ["admin", "teacher", "student", "parent"] },
   { to: "/reports", label: "Reports", roles: ["admin"] },

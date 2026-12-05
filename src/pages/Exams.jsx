@@ -6,7 +6,7 @@ import Pagination from "../components/Pagination";
 import { useAuth } from "../context/AuthContext";
 import { useDebouncedSearch } from "../hooks/useDebouncedSearch";
 import TimeInput12 from "../components/TimeInput12";
-import { examHeading } from "../utils/examFormat";
+import { examHeading, SHIFT_OPTIONS } from "../utils/examFormat";
 import DateInput from "../components/DateInput";
 import { formatDate } from "../utils/date";
 
@@ -18,10 +18,21 @@ function createBlankExam() {
   return {
     name: "",
     term: "",
+    // Left blank on purpose: the user must choose a session (or "no session") before creating the exam.
+    session: "",
     class: "",
-    subjects: [{ subject: "", date: localDate, time: "", endTime: "", maxMarks: "100", passMarks: "33" }],
+    subjects: [{ subject: "", date: localDate, shift: "", time: "", endTime: "", maxMarks: "100", passMarks: "33" }],
   };
 }
+
+// A few sessions around the current one (sessions run April–March).
+function sessionOptions() {
+  const today = new Date();
+  const current = today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
+  return [current - 1, current, current + 1].map((year) => `${year}-${year + 1}`);
+}
+
+const NO_SESSION = "none";
 
 function percentage(marks, maxMarks) {
   return maxMarks ? marks / maxMarks * 100 : 0;
@@ -187,6 +198,7 @@ export default function Exams() {
     createExam.mutate({
       name: form.name,
       term: form.term,
+      session: form.session === NO_SESSION ? "" : form.session,
       class: form.class,
       subjects: form.subjects.map((subject) => ({
         ...subject,
@@ -424,10 +436,11 @@ export default function Exams() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Exam name"><input className="input" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="e.g. Mid-term examination" required /></Field>
             <Field label="Term / session"><input className="input" value={form.term} onChange={(event) => setForm({ ...form, term: event.target.value })} placeholder="e.g. Term 1, 2026" /></Field>
+            <Field label="Academic session (printed on admit card & marksheet)"><select className="input" value={form.session} onChange={(event) => setForm({ ...form, session: event.target.value })} required><option value="">Choose…</option><option value={NO_SESSION}>Don't include a session</option>{sessionOptions().map((session) => <option key={session} value={session}>{session}</option>)}</select></Field>
             <Field label="Class"><select className="input" value={form.class} onChange={(event) => setForm({ ...form, class: event.target.value, subjects: [{ ...form.subjects[0], subject: "" }] })} required><option value="">Select class</option>{classes.data?.map((schoolClass) => <option key={schoolClass._id} value={schoolClass._id}>{schoolClass.name} · Section {schoolClass.section || "A"}</option>)}</select></Field>
           </div>
           <div className="space-y-3">
-            <div className="flex items-center justify-between gap-3"><h3 className="font-semibold">Subjects and schedule</h3>            <button type="button" className="btn-ghost" disabled={!form.class || form.subjects.length >= availableSubjects.length} onClick={() => setForm({ ...form, subjects: [...form.subjects, { subject: "", date: form.subjects[0]?.date || "", time: "", endTime: "", maxMarks: "100", passMarks: "33" }] })}>Add subject</button></div>
+            <div className="flex items-center justify-between gap-3"><h3 className="font-semibold">Subjects and schedule</h3>            <button type="button" className="btn-ghost" disabled={!form.class || form.subjects.length >= availableSubjects.length} onClick={() => setForm({ ...form, subjects: [...form.subjects, { subject: "", date: form.subjects[0]?.date || "", shift: "", time: "", endTime: "", maxMarks: "100", passMarks: "33" }] })}>Add subject</button></div>
             {!form.class && <p className="text-sm text-slate-500">Select a class to load its subjects.</p>}
             {form.class && !availableSubjects.length && <p className="text-sm text-amber-700">No subjects are assigned to this class yet.</p>}
             {form.subjects.map((subjectRow, index) => {
@@ -435,6 +448,7 @@ export default function Exams() {
               return <div key={index} className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 p-3 sm:grid-cols-2">
                 <Field label="Subject"><select className="input" value={subjectRow.subject} onChange={(event) => setForm({ ...form, subjects: form.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, subject: event.target.value } : item) })} required disabled={!form.class}><option value="">Select subject</option>{availableSubjects.filter((subject) => !alreadySelected.has(subject._id)).map((subject) => <option key={subject._id} value={subject._id}>{subject.name}{subject.code ? ` (${subject.code})` : ""}</option>)}</select></Field>
                 <Field label="Exam date"><DateInput value={subjectRow.date} onChange={(date) => setForm((current) => ({ ...current, subjects: current.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, date } : item) }))} /></Field>
+                <Field label="Shift"><select className="input" value={subjectRow.shift} onChange={(event) => setForm((current) => ({ ...current, subjects: current.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, shift: event.target.value } : item) }))}><option value="">Not set</option>{SHIFT_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
                 <Field label="Start time"><TimeInput12 label="Start time" value={subjectRow.time} onChange={(time) => setForm((current) => ({ ...current, subjects: current.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, time } : item) }))} /></Field>
                 <Field label="End time"><TimeInput12 label="End time" value={subjectRow.endTime} onChange={(endTime) => setForm((current) => ({ ...current, subjects: current.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, endTime } : item) }))} /></Field>
                 <Field label="Full marks"><input className="input" type="number" min="0.01" max="10000" step="0.01" value={subjectRow.maxMarks} onChange={(event) => { const maxMarks = event.target.value; setForm({ ...form, subjects: form.subjects.map((item, rowIndex) => rowIndex === index ? { ...item, maxMarks, passMarks: Number(item.passMarks) > Number(maxMarks) ? String(Math.ceil(Number(maxMarks) * 0.33)) : item.passMarks } : item) }); }} required /></Field>

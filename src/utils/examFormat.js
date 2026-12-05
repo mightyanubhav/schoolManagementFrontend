@@ -13,9 +13,16 @@ export function formatTimeRange(start, end, fallback = "To be announced") {
   return fallback;
 }
 
-// Exam name first, then the academic session: "Annual Exam 2026-2027 · Term 1".
+// Exam name, then the session chosen at creation (if any), then the term: "Annual Exam 2026-2027 · Term 1".
 export function examHeading(group) {
   if (!group) return "";
   const title = group.title || group.name || "";
   return group.term ? `${title} · ${group.term}` : title;
+}
+
+// Shifts are chosen manually per subject; stored as 1–4.
+export const SHIFT_OPTIONS = [[1, "First Shift"], [2, "Second Shift"], [3, "Third Shift"], [4, "Fourth Shift"]];
+
+export function shiftLabel(shift, fallback = "—") {
+  return SHIFT_OPTIONS.find(([value]) => value === Number(shift))?.[1] || fallback;
 }
