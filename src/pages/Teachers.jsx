@@ -16,6 +16,7 @@ const blank = {
   gender: "male",
   joinDate: toDateInput(new Date()),
   qualification: "",
+  salary: "",
   temporaryPassword: "",
 };
 
@@ -84,6 +85,7 @@ export default function Teachers() {
       gender: teacher.gender || "male",
       joinDate: teacher.joinDate ? teacher.joinDate.slice(0, 10) : "",
       qualification: teacher.qualification || "",
+      salary: teacher.salary != null ? String(teacher.salary) : "",
       temporaryPassword: "",
     });
     setProfileImage(null);
@@ -198,6 +200,7 @@ export default function Teachers() {
             <Field label="Gender"><select className="input" value={form.gender} onChange={(event) => setForm({ ...form, gender: event.target.value })} required><option value="male">Male</option><option value="female">Female</option></select></Field>
             <Field label="Date of joining"><DateInput value={form.joinDate} onChange={(joinDate) => setForm({ ...form, joinDate })} required /></Field>
             <Field label="Qualification"><input className="input" value={form.qualification} onChange={(event) => setForm({ ...form, qualification: event.target.value })} placeholder="e.g. M.Ed" /></Field>
+            <Field label="Monthly salary (optional)"><div className="relative"><span className="absolute left-3 top-2.5 text-slate-400">₹</span><input className="input w-full pl-8" type="number" min="0" step="0.01" value={form.salary} onChange={(event) => setForm({ ...form, salary: event.target.value })} placeholder="e.g. 15000" /></div><span className="mt-1 block text-xs text-slate-500">Shown to the teacher and used to pre-fill monthly salary records.</span></Field>
             {editing?.profileImageUrl && <div className="flex items-center gap-3"><img src={editing.profileImageUrl} alt="Current teacher profile" className="h-12 w-12 rounded-full object-cover" /><span className="text-sm text-slate-500">Current profile photo</span></div>}
             <Field label="Profile image"><input className="input file:mr-3 file:rounded-lg file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-brand-700" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => setProfileImage(event.target.files?.[0] || null)} /><span className="mt-1 block text-xs text-slate-500">PNG, JPG, or WebP; up to 5 MB.</span></Field>
             <Field label="Documents"><input className="input file:mr-3 file:rounded-lg file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-brand-700" type="file" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp" multiple onChange={(event) => setDocuments(Array.from(event.target.files || []))} /><span className="mt-1 block text-xs text-slate-500">PDF, Word, or images; up to 10 files, 5 MB each.</span></Field>
