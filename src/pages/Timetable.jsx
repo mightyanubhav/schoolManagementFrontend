@@ -5,7 +5,8 @@ import { Field, PageHeader } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import DateInput from "../components/DateInput";
 
-const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+// Monday is the weekly school holiday; classes run Tuesday through Sunday.
+const DAYS = ["Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export default function Timetable() {
   const { user } = useAuth();
@@ -13,7 +14,7 @@ export default function Timetable() {
   return user?.role?.trim().toLowerCase() === "admin" ? <AdminTimetable /> : <ClassTimetable />;
 }
 
-const blankSlot = () => ({ day: "Mon", start: "08:00", end: "08:45", subject: "", teacher: "", room: "" });
+const blankSlot = () => ({ day: "Tue", start: "08:00", end: "08:45", subject: "", teacher: "", room: "" });
 const todayInput = () => {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -98,7 +99,7 @@ function AdminTimetable() {
               const subject = subjects.data?.find((item) => item._id === slot.subject);
               const teacherOptions = teachers.data?.filter((teacher) => !subject?.teacher || subject.teacher._id === teacher._id) || [];
               return <div key={`period-${index}`} className="grid grid-cols-1 items-end gap-3 rounded-xl border border-slate-100 p-3 sm:grid-cols-2 lg:grid-cols-7">
-                <Field label="Day"><select className="input w-full" value={slot.day} onChange={(event) => slotUpdate(index, { day: event.target.value })}>{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <option key={day} value={day}>{day}</option>)}</select></Field>
+                <Field label="Day"><select className="input w-full" value={slot.day} onChange={(event) => slotUpdate(index, { day: event.target.value })}>{!DAYS.includes(slot.day) && <option value={slot.day} disabled>{slot.day} (holiday – choose another day)</option>}{DAYS.map((day) => <option key={day} value={day}>{day}</option>)}</select></Field>
                 <Field label="Subject"><select className="input w-full" value={slot.subject} onChange={(event) => { const selected = subjects.data?.find((item) => item._id === event.target.value); slotUpdate(index, { subject: event.target.value, teacher: selected?.teacher?._id || "" }); }} required><option value="">Select subject</option>{availableSubjects.map((item) => <option key={item._id} value={item._id}>{item.name} ({item.code})</option>)}</select></Field>
                 <Field label="Teacher"><select className="input w-full" value={slot.teacher} onChange={(event) => slotUpdate(index, { teacher: event.target.value })}><option value="">Select teacher</option>{teacherOptions.map((teacher) => <option key={teacher._id} value={teacher._id}>{teacher.user?.name}</option>)}</select></Field>
                 <Field label="Start"><input className="input w-full" type="time" value={slot.start} onChange={(event) => slotUpdate(index, { start: event.target.value })} required /></Field>
@@ -171,7 +172,7 @@ function ClassTimetable() {
 
 function TimetableGrid({ slots }) {
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
       {DAYS.map((day) => {
         const daySlots = slots.filter((slot) => slot.day === day);
         return (
