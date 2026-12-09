@@ -72,6 +72,7 @@ export default function Fees() {
   const { user } = useAuth();
   if (user?.role === "admin") return <AdminFees />;
   if (user?.role === "student") return <StudentFees />;
+  if (user?.role === "parent") return <ParentFees />;
 
   const [page, setPage] = useState(1);
   const fees = useQuery({
@@ -110,6 +111,72 @@ export default function Fees() {
         </table>
       </div>
       <Pagination page={page} total={fees.data?.total || 0} limit={25} onChange={setPage} />
+    </div>
+  );
+}
+
+function ParentFees() {
+  const fees = useQuery({
+    queryKey: ["parent-fees"],
+    queryFn: () => api.get("/fees/parent").then((response) => response.data),
+  });
+  const currentMonthLabel = fees.data
+    ? `${monthNames[fees.data.month - 1]} ${fees.data.year}`
+    : `${monthNames[currentDate.getMonth()]} ${currentDate.getFullYear()}`;
+
+  return (
+    <div>
+      <PageHeader title="Children's Fees" subtitle={`Monthly charges and unpaid balances through ${currentMonthLabel}`} />
+      {fees.isLoading && <div className="card text-sm text-slate-500">Loading fee information…</div>}
+      {fees.isError && <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{fees.error.response?.data?.error || "Could not load fee information"}</div>}
+      {fees.data && !fees.data.children.length && <div className="card text-sm text-slate-500">No students are linked to your parent account.</div>}
+      <div className="space-y-4">
+        {fees.data?.children.map(({ student, currentMonth, dueTillCurrentMonth, legacyFees }) => (
+          <section key={student._id} className="card">
+            <div className="mb-4">
+              <h2 className="font-semibold text-slate-900">{student.user?.name || "Student"}</h2>
+              <p className="text-sm text-slate-500">
+                Class {student.class?.name || "—"} · Section {student.class?.section || "A"} · Roll {student.rollNo || "—"}
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="rounded-xl border border-slate-100 p-3">
+                <span className="block text-sm text-slate-500">{currentMonthLabel} fee</span>
+                <strong className="mt-1 block text-xl">{money(currentMonth.totalFee)}</strong>
+              </div>
+              <div className="rounded-xl border border-slate-100 p-3">
+                <span className="block text-sm text-slate-500">Paid this month</span>
+                <strong className="mt-1 block text-xl text-green-700">{money(currentMonth.paidAmount)}</strong>
+              </div>
+              <div className="rounded-xl border border-amber-100 bg-amber-50 p-3">
+                <span className="block text-sm text-amber-700">Due this month</span>
+                <strong className="mt-1 block text-xl text-amber-900">{money(currentMonth.dueAmount)}</strong>
+              </div>
+            </div>
+            <div className="mt-3 rounded-xl bg-slate-50 p-3">
+              <span className="block text-sm text-slate-500">Pending through {currentMonthLabel}</span>
+              <strong className="mt-1 block text-xl text-slate-900">{money(dueTillCurrentMonth)}</strong>
+              <span className="mt-1 block text-xs text-slate-500">Includes one-time, miscellaneous, and monthly fees through this month; future monthly fees are excluded.</span>
+            </div>
+            {legacyFees.length > 0 && (
+              <div className="mt-4 overflow-x-auto">
+                <h3 className="mb-2 font-semibold">Earlier fee records</h3>
+                <table className="w-full">
+                  <thead className="bg-gray-50"><tr><th className="th">Fee</th><th className="th">Amount</th><th className="th">Status</th><th className="th">Due date</th></tr></thead>
+                  <tbody>{legacyFees.map((fee) => (
+                    <tr key={fee._id} className="border-t border-gray-100">
+                      <td className="td">{fee.title}</td>
+                      <td className="td">{money(fee.amount)}</td>
+                      <td className="td capitalize">{fee.status}</td>
+                      <td className="td">{formatDate(fee.dueDate)}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        ))}
+      </div>
     </div>
   );
 }
@@ -337,6 +404,7 @@ function AdminFees() {
   const reportRows = report.data?.rows || [];
 
   const reportSummary = useMemo(() => report.data?.totals || { totalFee: 0, paidAmount: 0, dueAmount: 0 }, [report.data]);
+  const reportThroughCurrentMonth = Number(reportYear) === currentAcademicYear && !reportMonth;
 
   function changeStudent(value) {
     setStudentId(value);
@@ -530,7 +598,7 @@ function AdminFees() {
           <div className="card mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Field label="Search"><input className="input w-full" maxLength={100} value={reportSearch} onChange={(event) => setReportSearch(event.target.value)} placeholder="Student, roll, ID, or class" /></Field>
             <Field label="Academic year"><select className="input" value={reportYear} onChange={(event) => { setReportYear(event.target.value); setReportPage(1); }}>{Array.from({ length: 7 }, (_, index) => currentAcademicYear - 3 + index).map((startYear) => <option key={startYear} value={startYear}>{startYear}–{startYear + 1}</option>)}</select></Field>
-            <Field label="Month"><select className="input" value={reportMonth} onChange={(event) => { setReportMonth(event.target.value); setReportPage(1); }}><option value="">All months</option>{monthNames.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}</select></Field>
+            <Field label="Month"><select className="input" value={reportMonth} onChange={(event) => { setReportMonth(event.target.value); setReportPage(1); }}><option value="">{reportThroughCurrentMonth ? `Through ${monthNames[currentDate.getMonth()]}` : "All months"}</option>{monthNames.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}</select></Field>
           </div>
           {report.isLoading && <div className="card mb-4 text-sm text-slate-500">Loading fee report…</div>}
           {report.isError && <p role="alert" className="mb-4 text-sm text-red-600">{report.error.response?.data?.error || "Could not load fee report"}</p>}
