@@ -55,11 +55,20 @@ function emptyMiscForm() {
 function paymentTypeLabel(type) {
   if (type === "monthly") return "Monthly Fee";
   if (type === "misc") return "Miscellaneous";
+  if (type === "advance") return "Advance Deposit";
   return "Other / One-Time Fee";
 }
 
 function money(value) {
   return `₹${Number(value || 0).toLocaleString("en-IN")}`;
+}
+
+function periodBefore(year, month, start) {
+  return Boolean(start) && (year - start.year) * 12 + (month - start.month) < 0;
+}
+
+function monthInput(period) {
+  return period ? `${period.year}-${String(period.month).padStart(2, "0")}` : "";
 }
 
 function statusFor(total, paid) {
@@ -131,7 +140,7 @@ function ParentFees() {
       {fees.isError && <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{fees.error.response?.data?.error || "Could not load fee information"}</div>}
       {fees.data && !fees.data.children.length && <div className="card text-sm text-slate-500">No students are linked to your parent account.</div>}
       <div className="space-y-4">
-        {fees.data?.children.map(({ student, currentMonth, dueTillCurrentMonth, legacyFees }) => (
+        {fees.data?.children.map(({ student, currentMonth, dueTillCurrentMonth, advanceBalance, legacyFees }) => (
           <section key={student._id} className="card">
             <div className="mb-4">
               <h2 className="font-semibold text-slate-900">{student.user?.name || "Student"}</h2>
@@ -158,6 +167,11 @@ function ParentFees() {
               <strong className="mt-1 block text-xl text-slate-900">{money(dueTillCurrentMonth)}</strong>
               <span className="mt-1 block text-xs text-slate-500">Includes one-time, miscellaneous, and monthly fees through this month; future monthly fees are excluded.</span>
             </div>
+            {advanceBalance > 0 && <div className="mt-3 rounded-xl border border-green-100 bg-green-50 p-3">
+              <span className="block text-sm text-green-700">Advance balance</span>
+              <strong className="mt-1 block text-xl text-green-800">{money(advanceBalance)}</strong>
+              <span className="mt-1 block text-xs text-green-700">Paid in advance; the school applies it to upcoming fees.</span>
+            </div>}
             {legacyFees.length > 0 && (
               <div className="mt-4 overflow-x-auto">
                 <h3 className="mb-2 font-semibold">Earlier fee records</h3>
@@ -216,6 +230,7 @@ function StudentFees() {
           <div className="card"><span className="block text-sm text-slate-500">Total paid</span><strong className="mt-1 block text-xl text-green-700">{money(totalPaid)}</strong></div>
           <div className="card"><span className="block text-sm text-amber-700">Due till {currentMonthLabel}</span><strong className="mt-1 block text-xl text-amber-900">{money(dueNow)}</strong><span className="mt-1 block text-xs text-slate-500">Upcoming months are not included</span></div>
         </section>
+        {data.advanceBalance > 0 && <div className="card mb-4 border-green-100 bg-green-50"><span className="block text-sm text-green-700">Advance balance</span><strong className="mt-1 block text-xl text-green-800">{money(data.advanceBalance)}</strong><span className="mt-1 block text-xs text-green-700">Paid in advance; the school applies it to upcoming fees.</span></div>}
         <div className="mb-4 flex flex-wrap gap-2 border-b border-slate-200 pb-3" role="tablist" aria-label="Fee sections">
           {[["one-time", "One-time fee"], ["monthly", "Monthly fee"], ["misc", "Miscellaneous"], ["history", "Payment history"]].map(([value, label]) => (
             <button key={value} type="button" role="tab" aria-selected={section === value} className={section === value ? "btn-primary" : "btn-ghost"} onClick={() => setSection(value)}>{label}</button>
@@ -269,7 +284,7 @@ function StudentFees() {
           <div className="p-4"><h2 className="font-semibold">Payment history</h2></div>
           <table className="w-full">
             <thead className="bg-gray-50"><tr><th className="th">Date</th><th className="th">Type</th><th className="th">Month</th><th className="th">Total</th><th className="th">Paid</th><th className="th">Remaining</th><th className="th">Receipt</th></tr></thead>
-            <tbody>{data.payments.map((payment) => <tr key={payment._id} className="border-t border-gray-100"><td className="td">{formatDate(payment.paidAt)}</td><td className="td">{payment.type === "monthly" ? "Monthly fee" : payment.type === "misc" ? `Misc · ${payment.items?.[0]?.name || ""}` : "One-time fee"}</td><td className="td">{payment.month ? `${monthNames[payment.month - 1]} ${payment.year}` : "—"}</td><td className="td">{money(payment.totalFee)}</td><td className="td">{money(payment.paidAmount)}</td><td className="td">{money(payment.dueAmount)}</td><td className="td font-mono text-xs">{payment.receiptNo}</td></tr>)}
+            <tbody>{data.payments.map((payment) => <tr key={payment._id} className="border-t border-gray-100"><td className="td">{formatDate(payment.paidAt)}</td><td className="td">{payment.type === "monthly" ? "Monthly fee" : payment.type === "misc" ? `Misc · ${payment.items?.[0]?.name || ""}` : payment.type === "advance" ? `Advance deposit · ${money(payment.advanceAdded)}` : "One-time fee"}</td><td className="td">{payment.month ? `${monthNames[payment.month - 1]} ${payment.year}` : "—"}</td><td className="td">{money(payment.totalFee)}</td><td className="td">{money(payment.paidAmount)}</td><td className="td">{money(payment.dueAmount)}</td><td className="td font-mono text-xs">{payment.receiptNo}</td></tr>)}
               {!data.payments.length && <tr><td className="td text-center text-slate-500" colSpan="7">No payments have been recorded yet.</td></tr>}
             </tbody>
           </table>
@@ -292,6 +307,8 @@ function AdminFees() {
   const [studentId, setStudentId] = useState("");
   const [paymentPage, setPaymentPage] = useState(1);
   const [structureForm, setStructureForm] = useState(emptyStructure);
+  const [billingStartInput, setBillingStartInput] = useState("");
+  const [useAdvance, setUseAdvance] = useState(true);
   const [paymentType, setPaymentType] = useState("one-time");
   const [amount, setAmount] = useState("");
   const [month, setMonth] = useState(`${currentDate.getMonth() + 1}`);
@@ -353,6 +370,7 @@ function AdminFees() {
         const value = key === "schoolFee" ? (current.schoolFee || current.monthlyFee || 0) : current[key];
         return [key, value == null ? "" : String(value)];
       })));
+      setBillingStartInput(monthInput(management.data.billingStart) || monthInput({ year: currentDate.getFullYear(), month: currentDate.getMonth() + 1 }));
     }
   }, [management.data]);
 
@@ -392,7 +410,19 @@ function AdminFees() {
       : Math.max(0, monthlyFee - monthlyPaid);
   const paymentTotal = paymentType === "one-time" ? oneTimeTotal : paymentType === "misc" ? selectedMiscFee?.amount || 0 : monthlyFee;
   const paymentPreviouslyPaid = paymentType === "one-time" ? oneTimePaid : paymentType === "misc" ? selectedMiscFee?.paidAmount || 0 : monthlyPaid;
-  const canCollect = paymentType === "misc" ? Boolean(selectedMiscFee) : Boolean(management.data?.structure);
+  const billingStart = management.data?.billingStart || null;
+  const advanceBalance = management.data?.advanceBalance || 0;
+  const selectedMonthNotBilled = paymentType === "monthly" && periodBefore(Number(year), Number(month), billingStart);
+  const canCollect = paymentType === "advance"
+    ? true
+    : paymentType === "misc" ? Boolean(selectedMiscFee) : Boolean(management.data?.structure) && !selectedMonthNotBilled;
+  // How this payment will be split (mirrors the server): advance first, then cash; extra cash is saved as advance.
+  const cashEntered = Math.max(0, Number(amount) || 0);
+  const advanceToUse = paymentType !== "advance" && useAdvance ? Math.min(advanceBalance, due) : 0;
+  const cashToFee = paymentType === "advance" ? 0 : Math.min(cashEntered, Math.max(0, due - advanceToUse));
+  const cashToAdvance = Math.round((cashEntered - cashToFee) * 100) / 100;
+  const creditedNow = advanceToUse + cashToFee;
+  const canSubmit = canCollect && (paymentType === "advance" ? cashEntered > 0 : due > 0 && creditedNow > 0);
 
   function collectMiscFee(fee) {
     setTab("payment");
@@ -419,6 +449,7 @@ function AdminFees() {
     event.preventDefault();
     const values = Object.fromEntries(feeFields.map(([key]) => [key, Number(structureForm[key] || 0)]));
     values.monthlyFee = values.schoolFee;
+    if (billingStartInput) values.billingStart = billingStartInput;
     saveStructure.mutate(values);
   }
 
@@ -428,13 +459,14 @@ function AdminFees() {
 
   function calculatePayment(event) {
     event.preventDefault();
-    if (!studentId || !due || Number(amount) <= 0) return;
+    if (!studentId || !canSubmit) return;
     savePayment.mutate({
       student: studentId,
       type: paymentType,
       ...(paymentType === "monthly" && { month: Number(month), year: Number(year) }),
       ...(paymentType === "misc" && { miscFee: miscFeeId }),
-      paidAmount: Number(amount),
+      paidAmount: cashEntered,
+      useAdvance: paymentType !== "advance" && useAdvance && advanceBalance > 0,
       remarks,
     });
   }
@@ -489,6 +521,7 @@ function AdminFees() {
             ))}
           </div>
           <div className="mt-5 max-w-sm"><Field label="School fee (due every month)"><div className="relative"><span className="absolute left-3 top-2.5 text-slate-400">₹</span><input className="input w-full pl-8" type="number" min="0" step="0.01" value={structureForm.schoolFee} onChange={(event) => setStructureForm({ ...structureForm, schoolFee: event.target.value })} /></div></Field><p className="mt-1 text-xs text-slate-500">This amount is charged each month after the one-time fee heads.</p></div>
+          <div className="mt-4 max-w-sm"><Field label="Monthly fee charged from"><input className="input w-full" type="month" value={billingStartInput} onChange={(event) => setBillingStartInput(event.target.value)} /></Field><p className="mt-1 text-xs text-slate-500">Months before this are not shown as due. Enter any unpaid amount from before this month in “Previous Dues”.</p></div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <p className="font-semibold">One-time charges: {money(oneTimeStructureTotal)} · Total with first month's school fee: {money(admissionStructureTotal)} <span className="ml-3 text-sm font-normal text-slate-500">Balance after saved payments: {money(Math.max(0, oneTimeStructureTotal - oneTimePaid))}</span></p>
             <button className="btn-primary justify-center" disabled={saveStructure.isPending}>{saveStructure.isPending ? "Saving…" : "Save fee structure"}</button>
@@ -518,11 +551,17 @@ function AdminFees() {
               <button type="button" className={paymentType === "one-time" ? "btn-primary" : "btn-ghost"} onClick={() => { setPaymentType("one-time"); setAmount(""); savePayment.reset(); }}>One-time fee</button>
               <button type="button" className={paymentType === "monthly" ? "btn-primary" : "btn-ghost"} onClick={() => { setPaymentType("monthly"); setAmount(""); savePayment.reset(); }}>School fee · monthly</button>
               <button type="button" className={paymentType === "misc" ? "btn-primary" : "btn-ghost"} onClick={() => { setPaymentType("misc"); setAmount(""); savePayment.reset(); }}>Miscellaneous{miscTotals.due > 0 ? ` · ${money(miscTotals.due)} due` : ""}</button>
+              <button type="button" className={paymentType === "advance" ? "btn-primary" : "btn-ghost"} onClick={() => { setPaymentType("advance"); setAmount(""); savePayment.reset(); }}>Advance deposit</button>
+            </div>
+            <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-green-100 bg-green-50 px-3 py-2 text-sm text-green-800">
+              <span>Advance balance: <strong>{money(advanceBalance)}</strong></span>
+              {paymentType !== "advance" && advanceBalance > 0 && <label className="flex items-center gap-2"><input type="checkbox" checked={useAdvance} onChange={(event) => setUseAdvance(event.target.checked)} /> Use advance for this fee</label>}
+              {paymentType === "advance" && <span className="text-green-700">Money paid ahead of time is saved here and can be applied to any later fee.</span>}
             </div>
             {paymentType === "monthly" && (
               <div className="mb-4 grid max-w-xl grid-cols-1 gap-3 sm:grid-cols-2">
                 <Field label="Month"><select className="input" value={`${month}-${year}`} onChange={(event) => { const [nextMonth, nextYear] = event.target.value.split("-"); setMonth(nextMonth); setYear(nextYear); setAmount(""); }}>{
-                  allMonthsForAcademicYear(currentAcademicYear).map((item) => <option key={`${item.month}-${item.year}`} value={`${item.month}-${item.year}`}>{monthNames[item.month - 1]} {item.year}</option>)
+                  allMonthsForAcademicYear(currentAcademicYear).map((item) => <option key={`${item.month}-${item.year}`} value={`${item.month}-${item.year}`} disabled={periodBefore(item.year, item.month, billingStart)}>{monthNames[item.month - 1]} {item.year}{periodBefore(item.year, item.month, billingStart) ? " · not billed" : ""}</option>)
                 }</select></Field>
                 <Field label="School fee this month">{money(monthlyFee)}</Field>
               </div>
@@ -541,16 +580,24 @@ function AdminFees() {
                 {management.data.items.map((item) => <div key={item.name} className="flex justify-between rounded-lg bg-slate-50 px-3 py-2 text-sm"><span>{item.name}</span><span className="font-medium">{money(item.amount)}</span></div>)}
               </div>
             )}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {selectedMonthNotBilled && <p role="status" className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">Monthly fees for this student start from {monthNames[billingStart.month - 1]} {billingStart.year}. Change “Monthly fee charged from” in the Fee structure tab to bill earlier months.</p>}
+            {paymentType !== "advance" && <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="rounded-xl bg-slate-50 p-3"><span className="block text-xs text-slate-500">Total fee</span><strong>{money(paymentTotal)}</strong></div>
               <div className="rounded-xl bg-slate-50 p-3"><span className="block text-xs text-slate-500">Previously paid</span><strong>{money(paymentPreviouslyPaid)}</strong></div>
-              <div className="rounded-xl bg-amber-50 p-3"><span className="block text-xs text-amber-700">Due amount</span><strong className="text-amber-900">{money(due)}</strong></div>
-            </div>
+              <div className="rounded-xl bg-amber-50 p-3"><span className="block text-xs text-amber-700">Due amount</span><strong className="text-amber-900">{money(selectedMonthNotBilled ? 0 : due)}</strong></div>
+            </div>}
             <form className="mt-4 grid grid-cols-1 items-end gap-3 sm:grid-cols-3" onSubmit={calculatePayment}>
-              <Field label="This payment"><div className="relative"><span className="absolute left-3 top-2.5 text-slate-400">₹</span><input className="input w-full pl-8" type="number" min="0.01" max={due} step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} required disabled={!due || !canCollect} /></div></Field>
+              <Field label={paymentType === "advance" ? "Advance amount received" : "Cash received"}><div className="relative"><span className="absolute left-3 top-2.5 text-slate-400">₹</span><input className="input w-full pl-8" type="number" min="0" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} disabled={!canCollect || (paymentType !== "advance" && !due)} /></div></Field>
               <Field label="Remarks"><input className="input w-full" value={remarks} onChange={(event) => setRemarks(event.target.value)} placeholder="Optional" /></Field>
-              <button className="btn-primary justify-center" disabled={savePayment.isPending || !due || !canCollect || Number(amount) > due}>{savePayment.isPending ? "Saving…" : "Calculate & save payment"}</button>
+              <button className="btn-primary justify-center" disabled={savePayment.isPending || !canSubmit}>{savePayment.isPending ? "Saving…" : "Calculate & save payment"}</button>
             </form>
+            {paymentType !== "advance" && due > 0 && canCollect && (advanceToUse > 0 || cashEntered > 0) && (
+              <p className="mt-3 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-700">
+                {advanceToUse > 0 && <>{money(advanceToUse)} from advance · </>}
+                {money(cashToFee)} cash toward this fee · remaining due {money(Math.max(0, due - creditedNow))}
+                {cashToAdvance > 0 && <> · <strong className="text-green-700">{money(cashToAdvance)} extra saved as advance</strong></>}
+              </p>
+            )}
             {savePayment.isError && <p role="alert" className="mt-3 text-sm text-red-600">{savePayment.error.response?.data?.error || "Could not save payment"}</p>}
           </section>
 
@@ -561,7 +608,8 @@ function AdminFees() {
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {academicMonths.map((item) => {
                   const paidAmount = monthlyPaidByPeriod.get(`${item.month}-${item.year}`) || 0;
-                  return <div key={`${item.month}-${item.year}`} className="rounded-lg border border-slate-100 p-3"><span className="block text-sm font-medium">{monthNames[item.month - 1]} {item.year}</span><span className="mt-1 block text-xs text-slate-500">{money(paidAmount)} / {money(monthlyFee)} · {statusFor(monthlyFee, paidAmount)}</span></div>;
+                  const notBilled = periodBefore(item.year, item.month, billingStart);
+                  return <div key={`${item.month}-${item.year}`} className={`rounded-lg border border-slate-100 p-3 ${notBilled ? "opacity-50" : ""}`}><span className="block text-sm font-medium">{monthNames[item.month - 1]} {item.year}</span><span className="mt-1 block text-xs text-slate-500">{notBilled ? "Not billed (before fee start)" : `${money(paidAmount)} / ${money(monthlyFee)} · ${statusFor(monthlyFee, paidAmount)}`}</span></div>;
                 })}
               </div>
             </div>
@@ -602,14 +650,15 @@ function AdminFees() {
           </div>
           {report.isLoading && <div className="card mb-4 text-sm text-slate-500">Loading fee report…</div>}
           {report.isError && <p role="alert" className="mb-4 text-sm text-red-600">{report.error.response?.data?.error || "Could not load fee report"}</p>}
-          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {[["Total fee", reportSummary.totalFee], ["Total paid", reportSummary.paidAmount], ["Total due", reportSummary.dueAmount]].map(([label, value]) => <div key={label} className="card"><span className="block text-sm text-slate-500">{label}</span><strong className="mt-1 block text-xl">{money(value)}</strong></div>)}
+            <div className="card"><span className="block text-sm text-green-700">Advance held</span><strong className="mt-1 block text-xl text-green-800">{money(report.data?.advanceTotal)}</strong><span className="mt-1 block text-xs text-slate-500">Unused advance of students in this report</span></div>
           </div>
           <div className="card p-0 overflow-x-auto">
             <table className="w-full">
-              <thead className="bg-gray-50"><tr><th className="th">Roll No.</th><th className="th">Student</th><th className="th">Class</th><th className="th">Type</th><th className="th">Month</th><th className="th">Total fee</th><th className="th">Paid</th><th className="th">Due</th><th className="th">Status</th><th className="th">Date</th></tr></thead>
-              <tbody>{reportRows.map((row, index) => <tr key={`${row.student._id}-${row.type}-${row.year || "once"}-${row.month || "once"}-${index}`} className="border-t border-gray-100"><td className="td">{row.student.rollNo || "—"}</td><td className="td">{row.student.user?.name || "—"}</td><td className="td">{row.student.class ? `${row.student.class.name} · ${row.student.class.section || "A"}` : "—"}</td><td className="td">{paymentTypeLabel(row.type)}{row.type === "misc" && row.title ? ` · ${row.title}` : ""}</td><td className="td">{row.month ? `${monthNames[row.month - 1]} ${row.year}` : "—"}</td><td className="td">{money(row.totalFee)}</td><td className="td">{money(row.paidAmount)}</td><td className="td">{money(row.dueAmount)}</td><td className="td">{statusFor(row.totalFee, row.paidAmount)}</td><td className="td">{formatDate(row.date)}</td></tr>)}
-                {!report.isLoading && !report.isError && !reportRows.length && <tr><td className="td text-center text-slate-500" colSpan="10">No fee report records found.</td></tr>}
+              <thead className="bg-gray-50"><tr><th className="th">Roll No.</th><th className="th">Student</th><th className="th">Class</th><th className="th">Type</th><th className="th">Month</th><th className="th">Total fee</th><th className="th">Paid</th><th className="th">Due</th><th className="th">Status</th><th className="th">Advance balance</th><th className="th">Date</th></tr></thead>
+              <tbody>{reportRows.map((row, index) => <tr key={`${row.student._id}-${row.type}-${row.year || "once"}-${row.month || "once"}-${index}`} className="border-t border-gray-100"><td className="td">{row.student.rollNo || "—"}</td><td className="td">{row.student.user?.name || "—"}</td><td className="td">{row.student.class ? `${row.student.class.name} · ${row.student.class.section || "A"}` : "—"}</td><td className="td">{paymentTypeLabel(row.type)}{row.type === "misc" && row.title ? ` · ${row.title}` : ""}</td><td className="td">{row.month ? `${monthNames[row.month - 1]} ${row.year}` : "—"}</td><td className="td">{money(row.totalFee)}</td><td className="td">{money(row.paidAmount)}</td><td className="td">{money(row.dueAmount)}</td><td className="td">{statusFor(row.totalFee, row.paidAmount)}</td><td className={`td ${row.advanceBalance > 0 ? "font-medium text-green-700" : "text-slate-400"}`}>{row.advanceBalance > 0 ? money(row.advanceBalance) : "—"}</td><td className="td">{formatDate(row.date)}</td></tr>)}
+                {!report.isLoading && !report.isError && !reportRows.length && <tr><td className="td text-center text-slate-500" colSpan="11">No fee report records found.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -622,6 +671,9 @@ function AdminFees() {
 
 function Receipt({ payment, student }) {
   const totalPaid = payment.totalFee - payment.dueAmount;
+  const advanceUsed = payment.advanceUsed || 0;
+  const advanceAdded = payment.advanceAdded || 0;
+  const cashReceived = Math.round((payment.paidAmount - advanceUsed + advanceAdded) * 100) / 100;
   return (
     <section className="fee-receipt card border-2 border-slate-200">
       <div className="fee-receipt-actions mb-4 flex items-center justify-between gap-3">
@@ -642,12 +694,23 @@ function Receipt({ payment, student }) {
         {payment.type === "monthly" && <div className="col-span-2"><strong>Month:</strong> {monthNames[payment.month - 1]} {payment.year}</div>}
       </div>
       {payment.type !== "monthly" && <div className="mb-4 space-y-1 text-sm">{payment.items.map((item) => <div key={item.name} className="flex justify-between"><span>{item.name}</span><span>{money(item.amount)}</span></div>)}</div>}
-      <div className="space-y-2 border-t border-slate-200 pt-3 text-sm">
-        <div className="flex justify-between"><span>{payment.type === "monthly" ? "Monthly Fee" : payment.type === "misc" ? "Charge Amount" : "Total Fees"}</span><strong>{money(payment.totalFee)}</strong></div>
-        <div className="flex justify-between"><span>This Payment</span><strong>{money(payment.paidAmount)}</strong></div>
-        <div className="flex justify-between"><span>Total Paid</span><strong>{money(totalPaid)}</strong></div>
-        <div className="flex justify-between"><span>Remaining Fee</span><strong>{money(payment.dueAmount)}</strong></div>
-      </div>
+      {payment.type === "advance" ? (
+        <div className="space-y-2 border-t border-slate-200 pt-3 text-sm">
+          <div className="flex justify-between"><span>Advance Received</span><strong>{money(advanceAdded)}</strong></div>
+          {payment.advanceBalance != null && <div className="flex justify-between"><span>Advance Balance</span><strong>{money(payment.advanceBalance)}</strong></div>}
+        </div>
+      ) : (
+        <div className="space-y-2 border-t border-slate-200 pt-3 text-sm">
+          <div className="flex justify-between"><span>{payment.type === "monthly" ? "Monthly Fee" : payment.type === "misc" ? "Charge Amount" : "Total Fees"}</span><strong>{money(payment.totalFee)}</strong></div>
+          <div className="flex justify-between"><span>This Payment</span><strong>{money(payment.paidAmount)}</strong></div>
+          {advanceUsed > 0 && <div className="flex justify-between pl-4 text-slate-500"><span>From advance balance</span><span>{money(advanceUsed)}</span></div>}
+          {(advanceUsed > 0 || advanceAdded > 0) && <div className="flex justify-between"><span>Cash Received</span><strong>{money(cashReceived)}</strong></div>}
+          {advanceAdded > 0 && <div className="flex justify-between text-green-700"><span>Extra Saved as Advance</span><strong>{money(advanceAdded)}</strong></div>}
+          <div className="flex justify-between"><span>Total Paid</span><strong>{money(totalPaid)}</strong></div>
+          <div className="flex justify-between"><span>Remaining Fee</span><strong>{money(payment.dueAmount)}</strong></div>
+          {payment.advanceBalance != null && (advanceUsed > 0 || advanceAdded > 0) && <div className="flex justify-between"><span>Advance Balance</span><strong>{money(payment.advanceBalance)}</strong></div>}
+        </div>
+      )}
       <div className="mt-12 flex justify-end"><div className="min-w-52 border-t border-slate-500 pt-2 text-center text-sm">Director Signature</div></div>
     </section>
   );
